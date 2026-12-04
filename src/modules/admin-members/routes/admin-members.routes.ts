@@ -5,9 +5,7 @@ import { catchAsync } from '@/core/middleware/asyncHandler';
 import { adminMembersController as c } from '@/modules/admin-members/controllers/admin-members.controller';
 
 const router = Router();
-
 router.use(authenticate, authorize('admin', 'super_admin'), requireSection('members'));
-
 router.get('/stats', catchAsync((req, res) => c.getStats(req, res)));
 router.get('/', catchAsync((req, res) => c.listMembers(req, res)));
 router.post('/', catchAsync((req, res) => c.createMember(req, res)));
@@ -18,8 +16,8 @@ router.get('/:memberId/learning-progress', catchAsync((req, res) => c.getMemberL
 router.patch('/:memberId/tier', catchAsync((req, res) => c.changeTier(req, res)));
 router.patch('/:memberId/pause', catchAsync((req, res) => c.setPaused(req, res)));
 router.post('/:memberId/deactivate', catchAsync((req, res) => c.deactivateAccount(req, res)));
+router.post('/:memberId/reactivate', catchAsync((req, res) => c.reactivateAccount(req, res)));
 router.post('/:memberId/resend-welcome', catchAsync((req, res) => c.resendWelcomeEmail(req, res)));
 router.post('/:memberId/setup-link', catchAsync((req, res) => c.createSetupLink(req, res)));
 router.delete('/:memberId', catchAsync((req, res) => c.deleteMember(req, res)));
-
 export default router;
