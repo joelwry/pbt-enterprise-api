@@ -8,151 +8,128 @@ import { authRepository } from '@/modules/auth/repositories/auth.repository';
 import { referralService } from '@/modules/referrals/services/referral.service';
 import { EmailService } from '@/core/email/EmailService';
 import { config } from '@/config/environment';
+import { minimumTermMonths, commitmentDate } from '@/modules/subscriptions/services/subscriptionCommitment.service';
 import { AppError, ConflictError, NotFoundError, ValidationError } from '@/core/errors/AppError';
 import logger from '@/core/logger/logger';
 
 type FrontendTier = 'Pathway' | 'Plus' | 'Mentorship';
-
+type CheckoutMeta = { minimumTermMonths: number; commitmentEndDate: Date; contractAcceptedAt: Date; contractAcceptedVersion: string };
+const CONTRACT_VERSION = 'pbt-minimum-term-v1';
 function toBackendTier(tier: FrontendTier): BillingTier { return tier.toLowerCase() as BillingTier; }
-
-function toLocalStatus(stripeStatus: Stripe.Subscription.Status): SubscriptionDocument['status'] {
-  switch (stripeStatus) {
-    case 'active': case 'trialing': return 'active';
-    case 'past_due': case 'unpaid': case 'incomplete': return 'pending';
-    case 'canceled': case 'paused': return 'cancelled';
-    case 'incomplete_expired': return 'expired';
-    default: return 'pending';
-  }
+function terms(tier: FrontendTier, cycle: BillingCycle, accepted: boolean): CheckoutMeta {
+  const months = minimumTermMonths(toBackendTier(tier), cycle);
+  if (!accepted) throw new ValidationError('You must agree to the minimum contract term before continuing.', ['agreedToMinimumTerm']);
+  const start = new Date();
+  return { minimumTermMonths: months, commitmentEndDate: commitmentDate(start, months), contractAcceptedAt: start, contractAcceptedVersion: CONTRACT_VERSION };
 }
-
+function asMetadata(value: CheckoutMeta): Record<string, string> {
+  return { minimumTermMonths: String(value.minimumTermMonths), commitmentEndDate: value.commitmentEndDate.toISOString(), contractAcceptedAt: value.contractAcceptedAt.toISOString(), contractAcceptedVersion: value.contractAcceptedVersion };
+}
+function checkoutTerms(metadata: Stripe.Metadata, tier: BillingTier, cycle: BillingCycle, start: Date) {
+  const minimum = Number(metadata.minimumTermMonths) || minimumTermMonths(tier, cycle);
+  const acceptedDate = metadata.contractAcceptedAt ? new Date(metadata.contractAcceptedAt) : start;
+  const commitmentEnd = metadata.commitmentEndDate && !Number.isNaN(Date.parse(metadata.commitmentEndDate))
+    ? new Date(metadata.commitmentEndDate)
+    : commitmentDate(start, minimum);
+  return { minimumTermMonths: minimum, commitmentEndDate: commitmentEnd, contractAcceptedAt: acceptedDate, contractAcceptedVersion: metadata.contractAcceptedVersion || CONTRACT_VERSION };
+}
+function toLocalStatus(status: Stripe.Subscription.Status): SubscriptionDocument['status'] {
+  if (status === 'active' || status === 'trialing') return 'active';
+  if (status === 'canceled' || status === 'paused') return 'cancelled';
+  if (status === 'incomplete_expired') return 'expired';
+  return 'pending';
+}
 function periodEndOf(subscription: Stripe.Subscription): Date {
-  const seconds = subscription.items.data[0]?.current_period_end ?? Math.floor(Date.now() / 1000);
-  return new Date(seconds * 1000);
+  return new Date((subscription.items.data[0]?.current_period_end ?? Math.floor(Date.now() / 1000)) * 1000);
 }
-
 function periodEndOfCheckout(session: Stripe.Checkout.Session): Date {
-  const endDate = new Date();
-  if (session.metadata?.billingCycle === 'annual') endDate.setFullYear(endDate.getFullYear() + 1);
-  else endDate.setMonth(endDate.getMonth() + 1);
-  return endDate;
+  const end = new Date();
+  if (session.metadata?.billingCycle === 'annual') end.setFullYear(end.getFullYear() + 1);
+  else end.setMonth(end.getMonth() + 1);
+  return end;
+}
+function invoiceSubscriptionId(invoice: Stripe.Invoice): string | undefined {
+  const legacy = (invoice as Stripe.Invoice & { subscription?: string | Stripe.Subscription | null }).subscription;
+  if (typeof legacy === 'string') return legacy;
+  if (legacy && typeof legacy === 'object') return legacy.id;
+  const parent = (invoice as Stripe.Invoice & { parent?: { subscription_details?: { subscription?: string | Stripe.Subscription } } }).parent;
+  const subscription = parent?.subscription_details?.subscription;
+  return typeof subscription === 'string' ? subscription : subscription?.id;
 }
 
 export class BillingService {
-  async createSignupCheckout(input: { fullName: string; email: string; tier: FrontendTier; billingCycle: BillingCycle; referralCode?: string }) {
+  async createSignupCheckout(input: { fullName: string; email: string; tier: FrontendTier; billingCycle: BillingCycle; agreedToMinimumTerm: boolean; referralCode?: string }) {
     const email = input.email.toLowerCase();
     if (await User.findOne({ email })) throw new ConflictError('An account with this email already exists -- try signing in instead.');
-
-    if (input.tier !== 'Pathway' && input.billingCycle === 'monthly') {
-      throw new ValidationError('Plus requires a 6-month minimum contract and Mentorship requires a 12-month minimum contract. Please choose annual billing.', ['billingCycle']);
-    }
-
-    const backendTier = toBackendTier(input.tier);
-    const { stripePriceId } = await pricingService.getEffectivePrice(backendTier, input.billingCycle);
-    const session = await StripeService.createCheckoutSession({
-      priceId: stripePriceId,
-      customerEmail: email,
-      successUrl: `${config.FRONTEND_URL}/join/success?session_id={CHECKOUT_SESSION_ID}`,
-      cancelUrl: `${config.FRONTEND_URL}/join?cancelled=true`,
-      metadata: { intent: 'signup', fullName: input.fullName, email, tier: backendTier, billingCycle: input.billingCycle, referralCode: input.referralCode ?? '' },
-    });
+    const contract = terms(input.tier, input.billingCycle, input.agreedToMinimumTerm);
+    const tier = toBackendTier(input.tier);
+    const { stripePriceId } = await pricingService.getEffectivePrice(tier, input.billingCycle);
+    const metadata = { intent: 'signup', fullName: input.fullName, email, tier, billingCycle: input.billingCycle, referralCode: input.referralCode ?? '', ...asMetadata(contract) };
+    const session = await StripeService.createCheckoutSession({ priceId: stripePriceId, customerEmail: email, successUrl: `${config.FRONTEND_URL}/join/success?session_id={CHECKOUT_SESSION_ID}`, cancelUrl: `${config.FRONTEND_URL}/join?cancelled=true`, metadata });
     if (!session.url) throw new AppError(500, 'Stripe did not return a Checkout URL', ['ERR_6001']);
     return { checkoutUrl: session.url };
   }
 
-  async createMemberCheckout(userId: string, input: { tier: FrontendTier; billingCycle: BillingCycle }) {
+  async createMemberCheckout(userId: string, input: { tier: FrontendTier; billingCycle: BillingCycle; agreedToMinimumTerm: boolean }) {
     const user = await User.findById(userId);
     if (!user) throw new NotFoundError('Member not found');
-
-    if (input.tier !== 'Pathway' && input.billingCycle === 'monthly') {
-      throw new ValidationError('Plus requires a 6-month minimum contract and Mentorship requires a 12-month minimum contract. Please choose annual billing.', ['billingCycle']);
-    }
-
-    const backendTier = toBackendTier(input.tier);
-    const { stripePriceId } = await pricingService.getEffectivePrice(backendTier, input.billingCycle);
+    const contract = terms(input.tier, input.billingCycle, input.agreedToMinimumTerm);
+    const tier = toBackendTier(input.tier);
+    const { stripePriceId } = await pricingService.getEffectivePrice(tier, input.billingCycle);
     if (!user.stripeCustomerId) {
       const customer = await StripeService.createCustomer(userId, user.email, user.fullName);
       user.stripeCustomerId = customer.id;
       await user.save();
     }
-    const session = await StripeService.createCheckoutSession({
-      priceId: stripePriceId,
-      customerId: user.stripeCustomerId,
-      successUrl: `${config.FRONTEND_URL}/my-subscription?checkout=success`,
-      cancelUrl: `${config.FRONTEND_URL}/my-subscription?checkout=cancelled`,
-      metadata: { intent: 'renew', userId, tier: backendTier, billingCycle: input.billingCycle },
-    });
+    const metadata = { intent: 'renew', userId, tier, billingCycle: input.billingCycle, ...asMetadata(contract) };
+    const session = await StripeService.createCheckoutSession({ priceId: stripePriceId, customerId: user.stripeCustomerId, successUrl: `${config.FRONTEND_URL}/my-subscription?checkout=success`, cancelUrl: `${config.FRONTEND_URL}/my-subscription?checkout=cancelled`, metadata });
     if (!session.url) throw new AppError(500, 'Stripe did not return a Checkout URL', ['ERR_6001']);
     return { checkoutUrl: session.url };
   }
 
   async handleWebhookEvent(event: Stripe.Event): Promise<void> {
     switch (event.type) {
-      case 'checkout.session.completed':
-        await this.handleCheckoutCompleted(event.data.object as Stripe.Checkout.Session);
-        break;
-      case 'customer.subscription.updated':
-        await this.handleSubscriptionUpdated(event.data.object as Stripe.Subscription);
-        break;
-      case 'customer.subscription.deleted':
-        await this.handleSubscriptionDeleted(event.data.object as Stripe.Subscription);
-        break;
-      case 'invoice.payment_succeeded':
-        await this.handleInvoicePaymentSucceeded(event.data.object as Stripe.Invoice);
-        break;
-      case 'invoice.payment_failed':
-        await this.handleInvoicePaymentFailed(event.data.object as Stripe.Invoice);
-        break;
-      default:
-        logger.debug('Unhandled Stripe webhook event type', { type: event.type });
+      case 'checkout.session.completed': await this.handleCheckoutCompleted(event.data.object as Stripe.Checkout.Session); break;
+      case 'customer.subscription.updated': await this.handleSubscriptionUpdated(event.data.object as Stripe.Subscription); break;
+      case 'customer.subscription.deleted': await this.handleSubscriptionDeleted(event.data.object as Stripe.Subscription); break;
+      case 'invoice.payment_succeeded': await this.handleInvoicePaymentSucceeded(event.data.object as Stripe.Invoice); break;
+      case 'invoice.payment_failed': await this.handleInvoicePaymentFailed(event.data.object as Stripe.Invoice); break;
+      default: logger.debug('Unhandled Stripe webhook event type', { type: event.type });
     }
   }
 
   private async handleCheckoutCompleted(session: Stripe.Checkout.Session): Promise<void> {
     const metadata = session.metadata ?? {};
-    const stripeSubscriptionId = typeof session.subscription === 'string' ? session.subscription : session.subscription?.id;
-    const stripeCustomerId = typeof session.customer === 'string' ? session.customer : session.customer?.id;
-    if (!stripeSubscriptionId || !stripeCustomerId) return;
-
-    if (await Subscription.findOne({ stripeSubscriptionId })) return;
-
+    const subscriptionId = typeof session.subscription === 'string' ? session.subscription : session.subscription?.id;
+    const customerId = typeof session.customer === 'string' ? session.customer : session.customer?.id;
+    if (!subscriptionId || !customerId || await Subscription.findOne({ stripeSubscriptionId: subscriptionId })) return;
     const tier = metadata.tier as BillingTier;
-    const billingCycle = metadata.billingCycle as BillingCycle;
-    const amount = session.amount_total != null ? session.amount_total / 100 : (await pricingService.getEffectivePrice(tier, billingCycle)).amount;
+    const cycle = metadata.billingCycle as BillingCycle;
+    const amount = session.amount_total != null ? session.amount_total / 100 : (await pricingService.getEffectivePrice(tier, cycle)).amount;
+    const startDate = new Date();
+    const contract = checkoutTerms(metadata, tier, cycle, startDate);
 
     if (metadata.intent === 'signup') {
       let user = await User.findOne({ email: metadata.email });
-      const isNewUser = !user;
-      if (!user) {
-        user = await User.create({ email: metadata.email, password: crypto.randomBytes(16).toString('hex'), fullName: metadata.fullName, role: 'member', emailVerified: false });
-      }
-      user.stripeCustomerId = stripeCustomerId;
+      const isNew = !user;
+      if (!user) user = await User.create({ email: metadata.email, password: crypto.randomBytes(16).toString('hex'), fullName: metadata.fullName, role: 'member', emailVerified: false });
+      user.stripeCustomerId = customerId;
       await user.save();
       await Subscription.updateMany({ userId: user._id, status: 'active' }, { status: 'cancelled', cancelledAt: new Date() });
-      const newSubscription = await Subscription.create({
-        userId: user._id, tier, status: 'active', startDate: new Date(), endDate: periodEndOfCheckout(session), billingCycle,
-        amount, currency: 'GBP', transactionId: session.id, stripeSubscriptionId, lastPaymentAt: new Date(), lastPaymentStatus: 'paid',
-      });
-      await referralService.recordReferralWithFirstPayment(metadata.referralCode || undefined, user._id.toString(), {
-        tier, billingCycle, amount, paidAt: newSubscription.startDate, subscriptionId: newSubscription._id,
-      });
-      if (isNewUser) {
-        const setupToken = await authRepository.setPasswordResetToken(user._id.toString());
-        void EmailService.sendAccountSetupEmail(user.email, user.fullName, setupToken);
-      }
+      const saved = await Subscription.create({ userId: user._id, tier, status: 'active', startDate, endDate: periodEndOfCheckout(session), billingCycle: cycle, amount, currency: 'GBP', transactionId: session.id, stripeSubscriptionId: subscriptionId, lastPaymentAt: startDate, lastPaymentStatus: 'paid', ...contract });
+      await referralService.recordReferralWithFirstPayment(metadata.referralCode || undefined, user._id.toString(), { tier, billingCycle: cycle, amount, paidAt: saved.startDate, subscriptionId: saved._id });
+      if (isNew) { const token = await authRepository.setPasswordResetToken(user._id.toString()); void EmailService.sendAccountSetupEmail(user.email, user.fullName, token); }
       logger.info('New member created from Stripe Checkout', { userId: user._id.toString(), tier });
       return;
     }
 
     if (metadata.intent === 'renew') {
       const user = await User.findById(metadata.userId);
-      if (!user) return;
-      if (!user.stripeCustomerId) { user.stripeCustomerId = stripeCustomerId; await user.save(); }
+      if (!user) { logger.error('checkout.session.completed userId not found', { userId: metadata.userId }); return; }
+      if (!user.stripeCustomerId) { user.stripeCustomerId = customerId; await user.save(); }
       await Subscription.updateMany({ userId: user._id, status: 'active' }, { status: 'cancelled', cancelledAt: new Date() });
-      await Subscription.create({
-        userId: user._id, tier, status: 'active', startDate: new Date(), endDate: periodEndOfCheckout(session), billingCycle,
-        amount, currency: 'GBP', transactionId: session.id, stripeSubscriptionId, lastPaymentAt: new Date(), lastPaymentStatus: 'paid',
-      });
-      void EmailService.sendSubscriptionConfirmation(user.email, user.fullName, tier, amount * 100, billingCycle);
+      await Subscription.create({ userId: user._id, tier, status: 'active', startDate, endDate: periodEndOfCheckout(session), billingCycle: cycle, amount, currency: 'GBP', transactionId: session.id, stripeSubscriptionId: subscriptionId, lastPaymentAt: startDate, lastPaymentStatus: 'paid', ...contract });
+      void EmailService.sendSubscriptionConfirmation(user.email, user.fullName, tier, amount * 100, cycle);
     }
   }
 
@@ -167,53 +144,32 @@ export class BillingService {
 
   private async handleSubscriptionDeleted(subscription: Stripe.Subscription): Promise<void> {
     const local = await Subscription.findOne({ stripeSubscriptionId: subscription.id });
-    if (!local) return;
-    local.status = 'expired';
-    await local.save();
+    if (local) { local.status = 'expired'; await local.save(); }
   }
 
   private async handleInvoicePaymentSucceeded(invoice: Stripe.Invoice): Promise<void> {
-    const subscriptionId = typeof invoice.subscription === 'string' ? invoice.subscription : invoice.subscription?.id;
-    if (!subscriptionId) return;
-    const local = await Subscription.findOne({ stripeSubscriptionId: subscriptionId });
+    const id = invoiceSubscriptionId(invoice);
+    if (!id) return;
+    const local = await Subscription.findOne({ stripeSubscriptionId: id });
     if (!local) return;
-    local.status = 'active';
-    local.lastPaymentAt = new Date();
-    local.lastPaymentStatus = 'paid';
-    local.paymentFailureAt = undefined;
-    local.paymentFailureCode = undefined;
-    if (invoice.period_end) local.endDate = new Date(invoice.period_end * 1000);
+    local.status = 'active'; local.lastPaymentAt = new Date(); local.lastPaymentStatus = 'paid'; local.paymentFailureAt = undefined; local.paymentFailureCode = undefined;
+    const periodEnd = (invoice as Stripe.Invoice & { period_end?: number }).period_end;
+    if (periodEnd) local.endDate = new Date(periodEnd * 1000);
     await local.save();
-
-    const user = await User.findById(local.userId);
-    if (user) {
-      user.paymentFailureAt = undefined;
-      user.paymentFailureCode = undefined;
-      await user.save();
-    }
+    await User.findByIdAndUpdate(local.userId, { $unset: { paymentFailureAt: '', paymentFailureCode: '' } });
   }
 
   private async handleInvoicePaymentFailed(invoice: Stripe.Invoice): Promise<void> {
-    const subscriptionId = typeof invoice.subscription === 'string' ? invoice.subscription : invoice.subscription?.id;
-    if (!subscriptionId) return;
-    const local = await Subscription.findOne({ stripeSubscriptionId: subscriptionId });
+    const id = invoiceSubscriptionId(invoice);
+    if (!id) return;
+    const local = await Subscription.findOne({ stripeSubscriptionId: id });
     if (!local) return;
-
-    const failureCode = invoice.last_finalization_error?.code ?? invoice.payment_intent && typeof invoice.payment_intent !== 'string' ? invoice.payment_intent.last_payment_error?.code : undefined;
-    local.status = 'pending';
-    local.lastPaymentStatus = 'failed';
-    local.paymentFailureAt = new Date();
-    local.paymentFailureCode = failureCode;
+    const paymentIntent = invoice.payment_intent && typeof invoice.payment_intent !== 'string' ? invoice.payment_intent : null;
+    const failureCode = invoice.last_finalization_error?.code ?? paymentIntent?.last_payment_error?.code ?? undefined;
+    local.status = 'pending'; local.lastPaymentStatus = 'failed'; local.paymentFailureAt = new Date(); local.paymentFailureCode = failureCode;
     await local.save();
-
-    const user = await User.findById(local.userId);
-    if (user) {
-      user.paymentFailureAt = new Date();
-      user.paymentFailureCode = failureCode;
-      await user.save();
-    }
-    logger.warn('Stripe recurring invoice payment failed', { stripeSubscriptionId: subscriptionId, userId: local.userId.toString(), failureCode });
+    await User.findByIdAndUpdate(local.userId, { paymentFailureAt: local.paymentFailureAt, paymentFailureCode: failureCode });
+    logger.warn('Stripe recurring invoice payment failed', { stripeSubscriptionId: id, userId: local.userId.toString(), failureCode });
   }
 }
-
 export const billingService = new BillingService();
