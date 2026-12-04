@@ -1,4 +1,5 @@
 import nodemailer, { Transporter } from 'nodemailer';
+import fs from 'fs';
 import { config } from '@/config/environment';
 import logger from '@/core/logger/logger';
 import { renderEmailLayout, emailParagraph, emailButton, emailNote, escapeHtml, getEmailLogoAttachment, LOGO_CID } from '@/core/email/emailTemplate';
@@ -10,31 +11,25 @@ import { renderEmailLayout, emailParagraph, emailButton, emailNote, escapeHtml, 
 export class EmailService {
   private static transporter: Transporter | null | undefined;
 
-  /** True once SMTP_USER/SMTP_PASS are actually set -- SMTP_HOST always has a
-   * non-empty default, so it can't be used as the "is email configured" check. */
-  private static isConfigured(): boolean {
-    return Boolean(config.SMTP_USER && config.SMTP_PASS);
-  }
-
   private static getTransporter(): Transporter | null {
-    if (!this.isConfigured()) return null;
+    if (config.EMAIL_PROVIDER !== 'smtp') return null;
+    if (!config.SMTP_USER || !config.SMTP_PASS) return null;
     if (this.transporter === undefined) {
       this.transporter = nodemailer.createTransport({
         host: config.SMTP_HOST,
         port: config.SMTP_PORT,
         secure: config.SMTP_PORT === 465,
         auth: { user: config.SMTP_USER, pass: config.SMTP_PASS },
-        // Without these, a stuck TCP handshake to an unreachable SMTP host
-        // falls back to the OS-level default (~120s) before nodemailer
-        // gives up -- on an unauthenticated endpoint like forgot-password
-        // that's a cheap way to tie up server connections. 10s is generous
-        // for a real mail server and still fails fast for a dead one.
         connectionTimeout: 10_000,
         greetingTimeout: 10_000,
         socketTimeout: 10_000,
       });
     }
     return this.transporter;
+  }
+
+  private static getSender(): string {
+    return `\"${config.SMTP_FROM_NAME}\" <${config.EMAIL_FROM}>`;
   }
 
   /**
@@ -197,27 +192,80 @@ export class EmailService {
     subject: string,
     htmlContent: string
   ): Promise<boolean> {
-    const transporter = this.getTransporter();
+    const provider = config.EMAIL_PROVIDER;
+    if (provider !== 'smtp' && provider !== 'resend') {
+      logger.error(`[EmailService] Unsupported EMAIL_PROVIDER: ${provider}`);
+      return false;
+    }
 
-    if (!transporter) {
-      // No SMTP_USER/SMTP_PASS configured -- log instead of sending.
-      logger.warn(`[EmailService] SMTP not configured -- would send email to ${to}: "${subject}"`);
+    if (!config.EMAIL_FROM || (provider === 'resend' && !process.env.EMAIL_FROM && !process.env.SMTP_FROM)) {
+      logger.warn(`[EmailService] EMAIL_FROM is missing; email to ${to} was not sent`);
       return false;
     }
 
     try {
-      // Only attach the embedded logo to emails whose layout actually references it.
+      // Attach the branded logo only when the HTML references its CID.
       const logo = htmlContent.includes(`cid:${LOGO_CID}`) ? getEmailLogoAttachment() : null;
-      await transporter.sendMail({
-        from: `"${config.SMTP_FROM_NAME}" <${config.SMTP_FROM}>`,
-        to,
-        subject,
-        html: htmlContent,
-        ...(logo ? { attachments: [logo] } : {}),
+
+      if (provider === 'smtp') {
+        const transporter = this.getTransporter();
+        if (!transporter) {
+          logger.warn('[EmailService] SMTP selected but SMTP_USER/SMTP_PASS are not configured');
+          return false;
+        }
+        await transporter.sendMail({
+          from: this.getSender(),
+          to,
+          subject,
+          html: htmlContent,
+          ...(logo ? { attachments: [logo] } : {}),
+        });
+        return true;
+      }
+
+      // Resend's HTTPS API works on hosts (such as Render Free) that block
+      // outbound SMTP ports. Keep this provider isolated from all email callers.
+      if (!config.RESEND_API_KEY) {
+        logger.warn('[EmailService] Resend selected but RESEND_API_KEY is missing');
+        return false;
+      }
+
+      const attachments = logo
+        ? [{
+            filename: logo.filename,
+            content: fs.readFileSync(logo.path).toString('base64'),
+            content_type: 'image/jpeg',
+            content_id: logo.cid,
+          }]
+        : undefined;
+
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${config.RESEND_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: this.getSender(),
+          to: [to],
+          subject,
+          html: htmlContent,
+          ...(attachments ? { attachments } : {}),
+        }),
+        signal: AbortSignal.timeout(15_000),
       });
+
+      if (!response.ok) {
+        const responseText = await response.text();
+        // Resend's response does not contain our API key; truncate it to keep
+        // logs useful without dumping unexpectedly large provider responses.
+        logger.error(`[EmailService] Resend API returned ${response.status}: ${responseText.slice(0, 1000)}`);
+        return false;
+      }
+
       return true;
     } catch (error) {
-      logger.error(`[EmailService] Failed to send email to ${to}`, error);
+      logger.error(`[EmailService] Failed to send email to ${to} via ${provider}`, error);
       return false;
     }
   }

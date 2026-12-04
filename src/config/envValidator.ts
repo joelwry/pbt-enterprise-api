@@ -23,6 +23,9 @@ const envSchema = z.object({
   CORS_ORIGIN: z.string().default('http://localhost:3000').describe('CORS allowed origin'),
 
   // Email Configuration
+  EMAIL_PROVIDER: z.enum(['smtp', 'resend']).default('smtp'),
+  RESEND_API_KEY: z.string().optional(),
+  EMAIL_FROM: z.string().email().optional(),
   SMTP_HOST: z.string().optional().describe('SMTP host for email'),
   SMTP_PORT: z.coerce.number().optional().describe('SMTP port'),
   SMTP_USER: z.string().optional().describe('SMTP username'),
@@ -104,8 +107,12 @@ export function validateStartupConfig(config: EnvConfig): void {
   }
 
   // Warn about optional but important configs
-  if (!config.SMTP_HOST) {
-    logger.warn('Email configuration not set. Email features will not work.');
+  const selectedEmailProvider = (process.env.EMAIL_PROVIDER || 'smtp').toLowerCase();
+  const emailConfigured = selectedEmailProvider === 'resend'
+    ? Boolean(process.env.RESEND_API_KEY && (process.env.EMAIL_FROM || process.env.SMTP_FROM))
+    : Boolean(process.env.SMTP_USER && process.env.SMTP_PASS && (process.env.EMAIL_FROM || process.env.SMTP_FROM));
+  if (!emailConfigured) {
+    logger.warn(`Email provider '${selectedEmailProvider}' is selected but its credentials/sender are not configured. Email delivery will be disabled.`);
   }
 
   if (!config.CLOUDINARY_CLOUD_NAME) {

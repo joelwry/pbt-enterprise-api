@@ -3,6 +3,7 @@ import logger from '@/core/logger/logger';
 import { ResponseHandler } from '@/core/response/ResponseHandler';
 import { asyncHandler } from '@/core/middleware/asyncHandler';
 import mongoose from 'mongoose';
+import { config, isEmailProviderConfigured } from '@/config/environment'; // ← NEW
 
 const router = Router();
 
@@ -123,12 +124,13 @@ router.get(
       checks.storage.message = 'Cloudinary not configured';
     }
 
-    // Check email configuration
-    if (!process.env.SMTP_HOST) {
-      logger.warn('SMTP not configured - email features unavailable');
+    // ↓↓↓ NEW: check the provider selected by EMAIL_PROVIDER (not SMTP-only)
+    if (!isEmailProviderConfigured()) {
+      logger.warn(`Email provider '${config.EMAIL_PROVIDER}' is not configured - email features unavailable`);
       checks.email.status = 'error';
-      checks.email.message = 'SMTP not configured';
+      checks.email.message = `Email provider '${config.EMAIL_PROVIDER}' credentials or sender are missing`;
     }
+    // ↑↑↑ end of new block
 
     if(!process.env.STRIPE_SECRET_KEY){
       logger.warn('Payment not configured - in app payment features unavailable');
