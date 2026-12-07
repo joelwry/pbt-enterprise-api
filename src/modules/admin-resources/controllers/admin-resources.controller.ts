@@ -2,6 +2,20 @@ import { Request, Response } from 'express';
 import { adminResourcesService } from '@/modules/admin-resources/services/admin-resources.service';
 import { ResponseHandler } from '@/core/response/ResponseHandler';
 import { AppError } from '@/core/errors/AppError';
+import fs from 'fs';
+import path from 'path';
+import { Resource } from '@/modules/resources/schemas/Resource.schema';
+
+function mimeTypeForResource(fileType: string): string {
+  const types: Record<string, string> = {
+    PDF: 'application/pdf',
+    MP4: 'video/mp4',
+    DOCX: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    XLSX: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    ZIP: 'application/zip',
+  };
+  return types[fileType] || 'application/octet-stream';
+}
 
 export class AdminResourcesController {
   async listResources(req: Request, res: Response): Promise<void> {
@@ -50,6 +64,28 @@ export class AdminResourcesController {
   async deleteResource(req: Request, res: Response): Promise<void> {
     await adminResourcesService.deleteResource(req.params.resourceId);
     ResponseHandler.ok(res, 'Resource deleted', {});
+  }
+
+  async previewFile(req: Request, res: Response): Promise<void> {
+    const resource = await Resource.findById(req.params.resourceId);
+    if (!resource || !resource.fileUrl) { ResponseHandler.notFound(res, 'Resource file not found'); return; }
+    // This endpoint is behind the admin auth/section middleware. Permit the
+    // trusted frontend origin to embed the returned document for preview.
+    res.removeHeader('X-Frame-Options');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    if (resource.fileSource === 'external' || resource.storageProvider === 'bunny-stream') { res.redirect(302, resource.fileUrl); return; }
+    if (resource.storageProvider === 'bunny' && resource.storageKey) {
+      const zone = process.env.BUNNY_STORAGE_ZONE || ''; const key = process.env.BUNNY_STORAGE_API_KEY || ''; const host = process.env.BUNNY_STORAGE_HOST || 'storage.bunnycdn.com';
+      const upstream = await fetch(`https://${host}/${encodeURIComponent(zone)}/${resource.storageKey.split('/').map(encodeURIComponent).join('/')}`, { headers: { AccessKey: key } });
+      if (!upstream.ok || !upstream.body) throw new AppError(404, 'Bunny resource unavailable');
+      res.setHeader('Content-Type', mimeTypeForResource(resource.fileType));
+      const reader = upstream.body.getReader(); while (true) { const {done,value}=await reader.read(); if(done) break; res.write(Buffer.from(value)); } res.end(); return;
+    }
+    const key = resource.storageKey || resource.fileUrl.replace(/^.*\/uploads\//, '');
+    const filePath = path.resolve(process.cwd(), 'uploads', key);
+    if (!filePath.startsWith(path.resolve(process.cwd(), 'uploads', 'resources') + path.sep) || !fs.existsSync(filePath)) throw new AppError(404, 'File unavailable');
+    res.setHeader('Content-Type', mimeTypeForResource(resource.fileType));
+    res.setHeader('Content-Disposition', `inline; filename="${path.basename(filePath)}"`); fs.createReadStream(filePath).pipe(res);
   }
 
   async uploadFile(req: Request, res: Response): Promise<void> {

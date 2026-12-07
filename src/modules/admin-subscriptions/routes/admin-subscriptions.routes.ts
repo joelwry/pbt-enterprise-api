@@ -8,6 +8,7 @@ const router = Router();
 
 router.use(authenticate, authorize('admin', 'super_admin'), requireSection('subscriptions'));
 
+router.post('/members/:userId/cancel-override', catchAsync((req, res) => c.overrideCancellation(req, res)));
 router.get('/stats', catchAsync((req, res) => c.getStats(req, res)));
 router.get('/revenue-by-tier', catchAsync((req, res) => c.getRevenueByTier(req, res)));
 router.get('/invoices', catchAsync((req, res) => c.getInvoices(req, res)));

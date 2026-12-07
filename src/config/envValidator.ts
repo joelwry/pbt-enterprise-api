@@ -33,10 +33,23 @@ const envSchema = z.object({
   SMTP_FROM: z.string().email().optional().describe('Sender email address'),
   SMTP_FROM_NAME: z.string().optional().default('PBT').describe('Sender name'),
 
+  // Storage provider selection and Bunny credentials
+  STORAGE_PROVIDER: z.enum(['local', 'cloudinary', 'bunny']).default('local'),
+  BUNNY_STORAGE_ZONE: z.string().optional().default(''),
+  BUNNY_STORAGE_API_KEY: z.string().optional().default(''),
+  BUNNY_STORAGE_HOST: z.string().optional().default('storage.bunnycdn.com'),
+  BUNNY_CDN_HOSTNAME: z.string().optional().default(''),
+  BUNNY_CDN_TOKEN_KEY: z.string().optional().default(''),
+  BUNNY_STREAM_LIBRARY_ID: z.string().optional().default(''),
+  BUNNY_STREAM_API_KEY: z.string().optional().default(''),
+  BUNNY_STREAM_TOKEN_AUTH_KEY: z.string().optional().default(''),
+
   // Cloudinary (File uploads)
   CLOUDINARY_CLOUD_NAME: z.string().optional().describe('Cloudinary cloud name'),
   CLOUDINARY_API_KEY: z.string().optional().describe('Cloudinary API key'),
   CLOUDINARY_API_SECRET: z.string().optional().describe('Cloudinary API secret'),
+
+  STRIPE_AUTOMATIC_TAX: z.enum(['true', 'false']).default('false'),
 
   // Security
   RATE_LIMIT_WINDOW_MS: z.coerce.number().default(900000).describe('Rate limit window in milliseconds'),
@@ -115,8 +128,15 @@ export function validateStartupConfig(config: EnvConfig): void {
     logger.warn(`Email provider '${selectedEmailProvider}' is selected but its credentials/sender are not configured. Email delivery will be disabled.`);
   }
 
-  if (!config.CLOUDINARY_CLOUD_NAME) {
-    logger.warn('Cloudinary not configured. File uploads will not work.');
+  const storageProvider = config.STORAGE_PROVIDER;
+  if (storageProvider === 'cloudinary' && !config.CLOUDINARY_CLOUD_NAME) {
+    logger.warn('Cloudinary selected but not configured. Uploads may fall back to local storage.');
+  }
+  if (storageProvider === 'bunny' && (!config.BUNNY_STORAGE_ZONE || !config.BUNNY_STORAGE_API_KEY)) {
+    logger.warn('Bunny Storage selected but BUNNY_STORAGE_ZONE/BUNNY_STORAGE_API_KEY are missing. Resource uploads will fail until configured.');
+  }
+  if (storageProvider === 'bunny' && (!config.BUNNY_STREAM_LIBRARY_ID || !config.BUNNY_STREAM_API_KEY || !config.BUNNY_STREAM_TOKEN_AUTH_KEY)) {
+    logger.warn('Bunny Stream credentials/token key are incomplete. Video upload and secure playback require all three settings.');
   }
 
   if (errors.length > 0) {

@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import type Stripe from 'stripe';
 import { User } from '@/modules/users/schemas/User.schema';
 import { Subscription, SubscriptionDocument } from '@/modules/subscriptions/schemas/Subscription.schema';
+import { BillingInvoice } from '@/modules/subscriptions/schemas/BillingInvoice.schema';
 import { StripeService, BillingTier, BillingCycle } from '@/core/payments/StripeService';
 import { pricingService } from '@/modules/pricing/services/pricing.service';
 import { authRepository } from '@/modules/auth/repositories/auth.repository';
@@ -15,6 +16,19 @@ type FrontendTier = 'Pathway' | 'Plus' | 'Mentorship';
 
 function toBackendTier(tier: FrontendTier): BillingTier {
   return tier.toLowerCase() as BillingTier;
+}
+
+function minimumTermFor(tier: BillingTier, cycle: BillingCycle): number {
+  if (cycle === 'annual') return 12;
+  return tier === 'pathway' ? 4 : tier === 'plus' ? 6 : 12;
+}
+function addMonths(date: Date, months: number): Date {
+  const result = new Date(date);
+  const day = result.getDate();
+  result.setDate(1); result.setMonth(result.getMonth() + months);
+  const lastDay = new Date(result.getFullYear(), result.getMonth() + 1, 0).getDate();
+  result.setDate(Math.min(day, lastDay));
+  return result;
 }
 
 /** Maps Stripe's own subscription lifecycle status onto our simpler local enum. */
@@ -57,6 +71,7 @@ export class BillingService {
     tier: FrontendTier;
     billingCycle: BillingCycle;
     referralCode?: string;
+    acceptedMinimumCommitment: true;
   }) {
     const email = input.email.toLowerCase();
     const existing = await User.findOne({ email });
@@ -78,6 +93,8 @@ export class BillingService {
         email,
         tier: backendTier,
         billingCycle: input.billingCycle,
+        minimumTermMonths: String(minimumTermFor(backendTier, input.billingCycle)),
+        commitmentEndDate: addMonths(new Date(), minimumTermFor(backendTier, input.billingCycle)).toISOString(),
         referralCode: input.referralCode ?? '',
       },
     });
@@ -87,7 +104,7 @@ export class BillingService {
   }
 
   /** An existing, logged-in member renewing their current tier or switching to a different one. */
-  async createMemberCheckout(userId: string, input: { tier: FrontendTier; billingCycle: BillingCycle }) {
+  async createMemberCheckout(userId: string, input: { tier: FrontendTier; billingCycle: BillingCycle; acceptedMinimumCommitment: true }) {
     const user = await User.findById(userId);
     if (!user) throw new NotFoundError('Member not found');
 
@@ -110,6 +127,8 @@ export class BillingService {
         userId,
         tier: backendTier,
         billingCycle: input.billingCycle,
+        minimumTermMonths: String(minimumTermFor(backendTier, input.billingCycle)),
+        commitmentEndDate: addMonths(new Date(), minimumTermFor(backendTier, input.billingCycle)).toISOString(),
       },
     });
 
@@ -127,6 +146,14 @@ export class BillingService {
         break;
       case 'customer.subscription.deleted':
         await this.handleSubscriptionDeleted(event.data.object as Stripe.Subscription);
+        break;
+      case 'invoice.paid':
+      case 'invoice.payment_succeeded':
+        await this.handleInvoiceEvent(event.data.object as Stripe.Invoice, 'paid');
+        break;
+      case 'invoice.payment_failed':
+      case 'invoice.payment_action_required':
+        await this.handleInvoiceEvent(event.data.object as Stripe.Invoice, 'failed');
         break;
       default:
         logger.debug('Unhandled Stripe webhook event type', { type: event.type });
@@ -156,9 +183,22 @@ export class BillingService {
     // session.amount_total is what was actually charged (in pence) -- more
     // authoritative than re-reading "current" pricing, which could have
     // changed between checkout-session creation and this webhook firing.
-    const amount = session.amount_total != null
+    const committedMonths = Number(metadata.minimumTermMonths) || minimumTermFor(tier, billingCycle);
+    const effectivePrice = session.amount_total == null
+      ? await pricingService.getEffectivePrice(tier, billingCycle)
+      : null;
+    const checkoutAmount = session.amount_total != null
       ? session.amount_total / 100
-      : (await pricingService.getEffectivePrice(tier, billingCycle)).amount;
+      : (effectivePrice!.amount * (billingCycle === 'monthly' ? committedMonths : 1));
+    // Monthly contracts are collected as a single upfront commitment block (e.g. £99 x 4).
+    // Store the normalized monthly catalogue rate locally; Stripe invoice history stores actual charges.
+    const amountBeforeTax = session.amount_subtotal != null ? session.amount_subtotal / 100 : checkoutAmount;
+    const amount = billingCycle === 'monthly' ? amountBeforeTax / committedMonths : amountBeforeTax;
+    const subscriptionStartDate = new Date();
+    const metadataCommitmentDate = metadata.commitmentEndDate ? new Date(metadata.commitmentEndDate) : null;
+    const actualCommitmentEndDate = metadataCommitmentDate && Number.isFinite(metadataCommitmentDate.getTime())
+      ? metadataCommitmentDate
+      : addMonths(subscriptionStartDate, committedMonths);
 
     if (metadata.intent === 'signup') {
       let user = await User.findOne({ email: metadata.email });
@@ -185,23 +225,24 @@ export class BillingService {
       // catches this -- without it, the member ends up with two active
       // subscriptions and is billed twice. Same rule the 'renew' branch
       // below already applies.
-      await Subscription.updateMany(
-        { userId: user._id, status: 'active' },
-        { status: 'cancelled', cancelledAt: new Date() }
-      );
+      await this.schedulePriorSubscriptionsForReplacement(user._id.toString(), stripeSubscriptionId);
 
       const newSubscription = await Subscription.create({
         userId: user._id,
         tier,
         status: 'active',
-        startDate: new Date(),
+        startDate: subscriptionStartDate,
         endDate: periodEndOfCheckout(session),
         billingCycle,
+        minimumTermMonths: committedMonths,
+        commitmentEndDate: actualCommitmentEndDate,
         amount,
         currency: 'GBP',
         transactionId: session.id,
         stripeSubscriptionId,
       });
+
+      await BillingInvoice.updateMany({ stripeCustomerId, userId: { $exists: false } }, { $set: { userId: user._id, subscriptionId: newSubscription._id, stripeSubscriptionId } });
 
       // This is the referred member's qualifying first payment -- the only
       // moment a referral reward is ever calculated. `amount` here is what
@@ -209,7 +250,7 @@ export class BillingService {
       await referralService.recordReferralWithFirstPayment(metadata.referralCode || undefined, user._id.toString(), {
         tier,
         billingCycle,
-        amount,
+        amount: checkoutAmount,
         paidAt: newSubscription.startDate,
         subscriptionId: newSubscription._id,
       });
@@ -240,28 +281,118 @@ export class BillingService {
 
       // Superseding whatever active subscription this member already has,
       // same rule createSubscription() already applies for every other path.
-      await Subscription.updateMany(
-        { userId: user._id, status: 'active' },
-        { status: 'cancelled', cancelledAt: new Date() }
-      );
+      await this.schedulePriorSubscriptionsForReplacement(user._id.toString(), stripeSubscriptionId);
 
       await Subscription.create({
         userId: user._id,
         tier,
         status: 'active',
-        startDate: new Date(),
+        startDate: subscriptionStartDate,
         endDate: periodEndOfCheckout(session),
         billingCycle,
+        minimumTermMonths: committedMonths,
+        commitmentEndDate: actualCommitmentEndDate,
         amount,
         currency: 'GBP',
         transactionId: session.id,
         stripeSubscriptionId,
       });
 
+      const createdSubscription = await Subscription.findOne({ stripeSubscriptionId });
+      await BillingInvoice.updateMany({ stripeCustomerId, userId: { $exists: false } }, { $set: { userId: user._id, subscriptionId: createdSubscription?._id, stripeSubscriptionId } });
+
       // Not awaited -- same reasoning as the signup branch above.
-      EmailService.sendSubscriptionConfirmation(user.email, user.fullName, tier, amount * 100, billingCycle).catch(() => {});
+      EmailService.sendSubscriptionConfirmation(user.email, user.fullName, tier, checkoutAmount * 100, billingCycle === 'monthly' ? `${committedMonths}-month commitment paid upfront` : 'annual upfront').catch(() => {});
       logger.info('Member subscription renewed/changed via Stripe Checkout', { userId: user._id.toString(), tier });
     }
+  }
+
+  /** End a replaced Stripe subscription immediately after the new Checkout succeeds, prorating unused time. */
+  private async schedulePriorSubscriptionsForReplacement(userId: string, newStripeSubscriptionId: string): Promise<void> {
+    const existing = await Subscription.find({ userId, status: 'active' });
+    for (const prior of existing) {
+      if (prior.stripeSubscriptionId && prior.stripeSubscriptionId !== newStripeSubscriptionId) {
+        try {
+          await StripeService.cancelReplacedSubscription(prior.stripeSubscriptionId);
+          prior.autoRenew = false;
+          prior.cancelledAt = new Date();
+          prior.supersededBySubscriptionId = newStripeSubscriptionId;
+          prior.status = 'cancelled';
+          await prior.save();
+        } catch (error) {
+          logger.error('Could not cancel replaced Stripe subscription', {
+            userId, stripeSubscriptionId: prior.stripeSubscriptionId, error,
+          });
+          throw error;
+        }
+      } else if (!prior.stripeSubscriptionId) {
+        prior.status = 'cancelled';
+        prior.autoRenew = false;
+        prior.cancelledAt = new Date();
+        await prior.save();
+      }
+    }
+  }
+
+  /** Persist Stripe's recurring invoice lifecycle so billing history includes renewals, not just Checkout starts. */
+  private async handleInvoiceEvent(invoice: Stripe.Invoice, status: 'paid' | 'failed'): Promise<void> {
+    const data = invoice as any;
+    const customerValue = data.customer;
+    const stripeCustomerId = typeof customerValue === 'string' ? customerValue : customerValue?.id;
+    const subValue = data.subscription ?? data.parent?.subscription_details?.subscription;
+    const stripeSubscriptionId = typeof subValue === 'string' ? subValue : subValue?.id;
+    if (!stripeCustomerId) {
+      logger.warn('Stripe invoice event did not include a customer id', { invoiceId: data.id, status });
+      return;
+    }
+
+    const [user, localSubscription] = await Promise.all([
+      User.findOne({ stripeCustomerId }),
+      stripeSubscriptionId ? Subscription.findOne({ stripeSubscriptionId }) : Promise.resolve(null),
+    ]);
+    const amountMinor = status === 'paid' ? (data.amount_paid ?? data.total ?? 0) : (data.amount_due ?? data.total ?? 0);
+    const linePeriod = data.lines?.data?.[0]?.period;
+    const paidAtSeconds = data.status_transitions?.paid_at;
+
+    const priorInvoice = await BillingInvoice.findOne({ stripeInvoiceId: data.id }).select('status');
+    await BillingInvoice.findOneAndUpdate(
+      { stripeInvoiceId: data.id },
+      { $set: {
+        userId: user?._id,
+        stripeCustomerId,
+        stripeSubscriptionId,
+        subscriptionId: localSubscription?._id,
+        invoiceNumber: data.number || data.id,
+        amount: Number(amountMinor) / 100,
+        currency: String(data.currency || 'gbp').toUpperCase(),
+        status,
+        hostedInvoiceUrl: data.hosted_invoice_url || '',
+        invoicePdfUrl: data.invoice_pdf || '',
+        periodStart: linePeriod?.start ? new Date(linePeriod.start * 1000) : undefined,
+        periodEnd: linePeriod?.end ? new Date(linePeriod.end * 1000) : undefined,
+        paidAt: status === 'paid' ? new Date((paidAtSeconds || Math.floor(Date.now() / 1000)) * 1000) : undefined,
+      } },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+
+    if (status === 'failed' && priorInvoice?.status !== 'failed' && user) {
+      EmailService.sendPaymentFailureNotification(user.email, user.fullName, data.hosted_invoice_url || '')
+        .catch((error) => logger.warn('Payment failure email could not be sent', { userId: user._id.toString(), invoiceId: data.id, error }));
+    }
+
+    if (localSubscription) {
+      if (status === 'failed') {
+        localSubscription.status = 'pending';
+      } else if (status === 'paid') {
+        // A paid retry restores access when Stripe has recovered the recurring payment,
+        // except when the member has already replaced this plan with another one.
+        if (!localSubscription.supersededBySubscriptionId) localSubscription.status = 'active';
+        if (linePeriod?.end) localSubscription.endDate = new Date(linePeriod.end * 1000);
+      }
+      await localSubscription.save();
+    }
+
+    logger.info(`Stripe invoice ${status} persisted`, { invoiceId: data.id, stripeSubscriptionId, userId: user?._id?.toString() });
   }
 
   private async handleSubscriptionUpdated(subscription: Stripe.Subscription): Promise<void> {
@@ -271,7 +402,10 @@ export class BillingService {
       return;
     }
 
-    local.status = toLocalStatus(subscription.status);
+    // Stripe can continue sending update/invoice events for a replaced plan
+    // until its old paid period ends. Do not let those events replace the new
+    // plan's current local entitlement.
+    if (!local.supersededBySubscriptionId) local.status = toLocalStatus(subscription.status);
     local.autoRenew = !subscription.cancel_at_period_end;
     local.endDate = periodEndOf(subscription);
     await local.save();
@@ -286,14 +420,17 @@ export class BillingService {
   }
 }
 
-/** A just-completed Checkout Session doesn't expand subscription.items itself -- the period end comes from the session's own `expires_at`-adjacent subscription object only once expanded, so for the *first* period we fall back to billingCycle math instead of a second Stripe round trip. */
+/** The first local paid period mirrors the Stripe recurring Price cadence: a monthly-labelled price renews every minimum-term block, while annual renews yearly. */
 function periodEndOfCheckout(session: Stripe.Checkout.Session): Date {
   const billingCycle = session.metadata?.billingCycle;
   const endDate = new Date();
   if (billingCycle === 'annual') {
     endDate.setFullYear(endDate.getFullYear() + 1);
   } else {
-    endDate.setMonth(endDate.getMonth() + 1);
+    const months = Number(session.metadata?.minimumTermMonths) || 1;
+    endDate.setDate(1); endDate.setMonth(endDate.getMonth() + months);
+    const lastDay = new Date(endDate.getFullYear(), endDate.getMonth() + 1, 0).getDate();
+    endDate.setDate(Math.min(new Date().getDate(), lastDay));
   }
   return endDate;
 }

@@ -46,7 +46,7 @@ function formatDate(date: Date): string {
  * member's live subscription page.
  */
 export async function generateReceiptPdf(sub: SubscriptionDocument, user: IUser): Promise<Buffer> {
-  const qrDataUrl = await QRCode.toDataURL(`${config.FRONTEND_URL}/subscription`, {
+  const qrDataUrl = await QRCode.toDataURL(`${config.FRONTEND_URL}/my-subscription`, {
     margin: 0,
     color: { dark: NAVY, light: '#ffffff' },
   });

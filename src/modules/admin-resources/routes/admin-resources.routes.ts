@@ -13,6 +13,7 @@ router.use(authenticate, authorize('admin', 'super_admin'), requireSection('reso
 router.get('/stats', catchAsync((req, res) => c.getStats(req, res)));
 router.get('/', catchAsync((req, res) => c.listResources(req, res)));
 router.post('/', catchAsync((req, res) => c.createResource(req, res)));
+router.get('/:resourceId/file', catchAsync((req, res) => c.previewFile(req, res)));
 router.get('/:resourceId', catchAsync((req, res) => c.getResourceById(req, res)));
 router.patch('/:resourceId', catchAsync((req, res) => c.updateResource(req, res)));
 router.delete('/:resourceId', catchAsync((req, res) => c.deleteResource(req, res)));

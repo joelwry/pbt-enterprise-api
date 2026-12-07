@@ -18,7 +18,7 @@ export class LocalStorageProvider implements StorageProvider {
 
     const storageKey = `${folder}/${filename}`;
     return {
-      url: `http://localhost:${config.PORT}/uploads/${storageKey}`,
+      url: `/uploads/${storageKey}`,
       storageKey,
     };
   }

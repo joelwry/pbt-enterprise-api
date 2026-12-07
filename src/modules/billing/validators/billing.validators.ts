@@ -10,10 +10,12 @@ export const signupCheckoutSchema = z.object({
   tier: tierSchema,
   billingCycle: billingCycleSchema,
   referralCode: z.string().optional(),
+  acceptedMinimumCommitment: z.literal(true),
 });
 
 /** Authenticated -- an existing member renewing their current tier, or upgrading/downgrading to a different one. */
 export const memberCheckoutSchema = z.object({
   tier: tierSchema,
   billingCycle: billingCycleSchema,
+  acceptedMinimumCommitment: z.literal(true),
 });

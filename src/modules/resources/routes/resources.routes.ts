@@ -5,6 +5,7 @@ import { authenticate } from '@/core/middleware/authMiddleware';
 
 const router = Router();
 
+router.get('/:resourceId/file', catchAsync((req, res) => resourcesController.viewResource(req, res)));
 router.use(authenticate);
 
 /**
@@ -18,6 +19,8 @@ router.get('/popular/top', catchAsync((req, res) => resourcesController.getPopul
 router.get('/featured', catchAsync((req, res) => resourcesController.getFeatured(req, res)));
 
 router.get('/', catchAsync((req, res) => resourcesController.getResources(req, res)));
+router.get('/:resourceId/access', catchAsync((req, res) => resourcesController.createAccessUrl(req, res)));
+router.get('/:resourceId/view', catchAsync((req, res) => resourcesController.viewResource(req, res)));
 router.get('/:resourceId', catchAsync((req, res) => resourcesController.getResourceById(req, res)));
 router.post('/:resourceId/download', catchAsync((req, res) => resourcesController.downloadResource(req, res)));
 

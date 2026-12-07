@@ -15,7 +15,7 @@ type FrontendTier = 'Pathway' | 'Plus' | 'Mentorship';
 type BackendTier = 'pathway' | 'plus' | 'mentorship';
 
 const CONTRACT_LABEL: Record<FrontendTier, string> = {
-  Pathway: 'No contract',
+  Pathway: 'Minimum 4-month contract',
   Plus: '6-mo contract',
   Mentorship: '12-mo renewable',
 };
@@ -360,6 +360,8 @@ export class AdminMembersService {
     if (!user) throw new NotFoundError('Member not found');
 
     user.isActive = !paused;
+    // Pause/deactivation and reactivation revoke any previously issued login tokens.
+    user.sessionVersion = (user.sessionVersion ?? 0) + 1;
     await user.save();
     return this.getMemberById(id);
   }

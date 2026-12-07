@@ -39,6 +39,7 @@ const auditLogSchema = new Schema<AuditLogDocument>(
         'SUBSCRIPTION_UPGRADED',
         'SUBSCRIPTION_DOWNGRADED',
         'SUBSCRIPTION_CANCELLED',
+        'ADMIN_SUBSCRIPTION_CANCEL_OVERRIDE',
         'SUBSCRIPTION_RENEWED',
         'PROFILE_UPDATED',
         'DEVICE_ADDED',

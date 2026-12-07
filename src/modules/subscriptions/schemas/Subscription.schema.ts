@@ -8,12 +8,16 @@ export interface SubscriptionDocument extends Document {
   endDate: Date;
   autoRenew: boolean;
   billingCycle: 'monthly' | 'annual';
+  minimumTermMonths: number;
+  commitmentEndDate: Date;
   amount: number;
   currency: string;
   transactionId?: string;
   cancelledAt?: Date;
   /** Real Stripe subscription id, once the Stripe integration creates this record from a webhook. */
   stripeSubscriptionId?: string;
+  /** New local Stripe subscription that replaced this one during a plan/cycle switch. */
+  supersededBySubscriptionId?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -51,6 +55,8 @@ const subscriptionSchema = new Schema<SubscriptionDocument>(
       type: Boolean,
       default: true,
     },
+    minimumTermMonths: { type: Number, required: true, min: 1 },
+    commitmentEndDate: { type: Date, required: true },
     billingCycle: {
       type: String,
       enum: ['monthly', 'annual'],
@@ -80,15 +86,26 @@ const subscriptionSchema = new Schema<SubscriptionDocument>(
       index: true,
       sparse: true,
     },
+    supersededBySubscriptionId: { type: String, default: null, index: true },
   },
   {
     timestamps: true,
   }
 );
 
+subscriptionSchema.pre('validate', function (this: SubscriptionDocument) {
+  const months = this.billingCycle === 'annual' ? 12 : this.tier === 'pathway' ? 4 : this.tier === 'plus' ? 6 : 12;
+  if (!this.minimumTermMonths) this.minimumTermMonths = months;
+  if (!this.commitmentEndDate && this.startDate) {
+    const date = new Date(this.startDate); const day = date.getDate(); date.setDate(1); date.setMonth(date.getMonth() + this.minimumTermMonths);
+    date.setDate(Math.min(day, new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate())); this.commitmentEndDate = date;
+  }
+});
+
 // Indexes for common queries
 subscriptionSchema.index({ userId: 1, status: 1 });
 subscriptionSchema.index({ endDate: 1, status: 1 });
+subscriptionSchema.index({ commitmentEndDate: 1, status: 1 });
 subscriptionSchema.index({ tier: 1 });
 
 // Note: deliberately no soft-delete query middleware here, unlike every other

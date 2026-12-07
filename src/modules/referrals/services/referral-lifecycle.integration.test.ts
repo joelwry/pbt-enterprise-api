@@ -38,7 +38,7 @@ function fakeCheckoutSessionCompleted(overrides: {
 }
 
 async function createReferrer(email: string) {
-  return User.create({ email, password: 'Passw0rd!', fullName: 'Referrer Member', role: 'member' });
+  return User.create({ email, password: 'TestPass123!', fullName: 'Referrer Member', role: 'member' });
 }
 
 describe('Referral lifecycle (integration, real test DB)', () => {
@@ -167,7 +167,7 @@ describe('Referral lifecycle (integration, real test DB)', () => {
 
   it('Part 9 #7 -- a referral recorded with no qualifying payment yet (legacy no-payment signup path) stays pending, not earning a reward', async () => {
     const referrer = await createReferrer('referrer4@test.pbt');
-    const referred = await User.create({ email: 'referred4@test.pbt', password: 'Passw0rd!', fullName: 'No Payment Yet', role: 'member' });
+    const referred = await User.create({ email: 'referred4@test.pbt', password: 'TestPass123!', fullName: 'No Payment Yet', role: 'member' });
 
     await referralService.recordReferral(referrer._id.toString(), referred._id.toString());
 
@@ -182,8 +182,8 @@ describe('Referral lifecycle (integration, real test DB)', () => {
     const referrerA = await createReferrer('referrerA@test.pbt');
     const referrerB = await createReferrer('referrerB@test.pbt');
 
-    const referredForA = await User.create({ email: 'referredForA@test.pbt', password: 'Passw0rd!', fullName: 'A Referred', role: 'member' });
-    const referredForB = await User.create({ email: 'referredForB@test.pbt', password: 'Passw0rd!', fullName: 'B Referred', role: 'member' });
+    const referredForA = await User.create({ email: 'referredForA@test.pbt', password: 'TestPass123!', fullName: 'A Referred', role: 'member' });
+    const referredForB = await User.create({ email: 'referredForB@test.pbt', password: 'TestPass123!', fullName: 'B Referred', role: 'member' });
 
     await referralService.recordReferral(referrerA._id.toString(), referredForA._id.toString());
     await referralService.recordReferral(referrerB._id.toString(), referredForB._id.toString());

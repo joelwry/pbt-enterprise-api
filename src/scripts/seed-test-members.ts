@@ -7,12 +7,15 @@
  *   npx ts-node -r tsconfig-paths/register src/scripts/seed-test-members.ts
  *
  * All seeded accounts share the password printed below unless overridden
- * with --password=<password>. Re-running is safe -- existing users/
- * subscriptions for these emails are replaced, not duplicated.
+ * with --password=<password>. Re-running resets only the fixed @pbt.test
+ * QA accounts and their subscription/invoice/referral rows; no real member
+ * account is touched.
  */
 import { connectDB, disconnectDB } from '@/database/connection';
 import { User } from '@/modules/users/schemas/User.schema';
 import { Subscription } from '@/modules/subscriptions/schemas/Subscription.schema';
+import { BillingInvoice } from '@/modules/subscriptions/schemas/BillingInvoice.schema';
+import { Referral } from '@/modules/referrals/schemas/Referral.schema';
 
 type Tier = 'pathway' | 'plus' | 'mentorship';
 
@@ -86,32 +89,34 @@ async function main() {
 
   for (const seed of SEED_USERS) {
     const email = seed.email.toLowerCase();
-    let user = await User.findOne({ email });
-
-    if (user) {
-      user.password = password;
-      user.fullName = seed.fullName;
-      user.emailVerified = true;
-      user.isActive = true;
-      await user.save();
-    } else {
-      user = await User.create({
-        email,
-        password,
-        fullName: seed.fullName,
-        role: 'member',
-        emailVerified: true,
-        isActive: true,
-      });
+    // Reset only the fixed pbt.test seed accounts, including soft-deleted
+    // ones hidden by the normal User query middleware. This removes the old
+    // QA subscriptions with the former £39/£49/£149 seed rates and recreates
+    // clean current-rate records without touching real member accounts.
+    const rawExisting = await User.collection.findOne({ email });
+    if (rawExisting) {
+      await Promise.all([
+        Subscription.deleteMany({ userId: rawExisting._id }),
+        BillingInvoice.deleteMany({ userId: rawExisting._id }),
+        Referral.deleteMany({ $or: [{ referrerId: rawExisting._id }, { referredUserId: rawExisting._id }] }),
+      ]);
+      await User.collection.deleteOne({ _id: rawExisting._id });
     }
-
-    await Subscription.deleteMany({ userId: user._id });
+    const user = await User.create({
+      email,
+      password,
+      fullName: seed.fullName,
+      role: 'member',
+      emailVerified: true,
+      isActive: true,
+    });
 
     const { tier, status, daysFromNowToEnd } = seed.subscription;
     const endDate = new Date();
     endDate.setDate(endDate.getDate() + daysFromNowToEnd);
     const startDate = new Date(endDate);
-    startDate.setMonth(startDate.getMonth() - 1);
+    const contractMonths = tier === 'pathway' ? 4 : tier === 'plus' ? 6 : 12;
+    startDate.setMonth(startDate.getMonth() - contractMonths);
 
     await Subscription.create({
       userId: user._id,
@@ -121,8 +126,10 @@ async function main() {
       endDate,
       autoRenew: status === 'active',
       billingCycle: 'monthly',
-      amount: tier === 'pathway' ? 39 : tier === 'plus' ? 49 : 149,
+      amount: tier === 'pathway' ? 99 : tier === 'plus' ? 249 : 449,
       currency: 'GBP',
+      minimumTermMonths: contractMonths,
+      commitmentEndDate: new Date(startDate.getFullYear(), startDate.getMonth() + contractMonths, startDate.getDate()),
     });
 
     console.log(`Seeded ${user.email} (${tier}/${status})`);

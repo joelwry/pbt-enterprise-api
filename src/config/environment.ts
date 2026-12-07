@@ -31,6 +31,19 @@ export const config = {
   // Frontend (used to build links inside emails, e.g. password/account setup)
   FRONTEND_URL: process.env.FRONTEND_URL || 'http://localhost:3000',
 
+  // Storage provider: local (default), cloudinary, or bunny
+  STORAGE_PROVIDER: (process.env.STORAGE_PROVIDER || 'local').toLowerCase(),
+
+  // Bunny Storage / CDN
+  BUNNY_STORAGE_ZONE: process.env.BUNNY_STORAGE_ZONE || '',
+  BUNNY_STORAGE_API_KEY: process.env.BUNNY_STORAGE_API_KEY || '',
+  BUNNY_STORAGE_HOST: process.env.BUNNY_STORAGE_HOST || 'storage.bunnycdn.com',
+  BUNNY_CDN_HOSTNAME: process.env.BUNNY_CDN_HOSTNAME || '',
+  BUNNY_CDN_TOKEN_KEY: process.env.BUNNY_CDN_TOKEN_KEY || '',
+  BUNNY_STREAM_TOKEN_AUTH_KEY: process.env.BUNNY_STREAM_TOKEN_AUTH_KEY || '',
+  BUNNY_STREAM_LIBRARY_ID: process.env.BUNNY_STREAM_LIBRARY_ID || '',
+  BUNNY_STREAM_API_KEY: process.env.BUNNY_STREAM_API_KEY || '',
+
   // Cloudinary
   CLOUDINARY_CLOUD_NAME: process.env.CLOUDINARY_CLOUD_NAME || '',
   CLOUDINARY_API_KEY: process.env.CLOUDINARY_API_KEY || '',
@@ -41,6 +54,7 @@ export const config = {
   // PricingService so admin-set pricing overrides don't require a redeploy.
   STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY || '',
   STRIPE_WEBHOOK_SECRET: process.env.STRIPE_WEBHOOK_SECRET || '',
+  STRIPE_AUTOMATIC_TAX: (process.env.STRIPE_AUTOMATIC_TAX || 'false').toLowerCase(),
 
   // CORS
   CORS_ORIGIN: process.env.CORS_ORIGIN || 'http://localhost:3000',

@@ -155,6 +155,12 @@ export class EmailService {
   /**
    * Send subscription confirmation email
    */
+  static async sendPaymentFailureNotification(email: string, fullName: string, invoiceUrl = ''): Promise<void> {
+    const paymentLink = invoiceUrl ? `<p><a href="${invoiceUrl}">Review invoice and update payment</a></p>` : '<p>Please sign in to your billing page to review your payment method.</p>';
+    const html = `<div style="font-family:Arial,sans-serif;line-height:1.6"><h2>Payment needs your attention</h2><p>Hello ${escapeHtml(fullName)},</p><p>Stripe was unable to complete a recent PBT membership payment. Your access may be temporarily limited until the payment is resolved.</p>${paymentLink}<p>If you believe this is an error, contact the PBT team.</p></div>`;
+    await this.sendEmail(email, 'Action required: PBT membership payment', html);
+  }
+
   static async sendSubscriptionConfirmation(
     email: string,
     firstName: string,
@@ -198,7 +204,7 @@ export class EmailService {
       return false;
     }
 
-    if (!config.EMAIL_FROM || (provider === 'resend' && !process.env.EMAIL_FROM && !process.env.SMTP_FROM)) {
+    if ((provider === 'resend' && !config.EMAIL_FROM) || (provider === 'smtp' && !config.SMTP_FROM && !config.SMTP_USER)) {
       logger.warn(`[EmailService] EMAIL_FROM is missing; email to ${to} was not sent`);
       return false;
     }

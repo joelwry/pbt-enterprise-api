@@ -39,7 +39,7 @@ export class ResourcesService {
   /** Records a download and returns the file URL — the member-facing "view" (getResourceById) has no side effects, only this does. */
   async trackDownload(userId: string, resourceId: string): Promise<string> {
     const resource = await Resource.findById(resourceId);
-    if (!resource) throw new NotFoundError('Resource not found');
+    if (!resource || !resource.isActive || resource.isDraft) throw new NotFoundError('Resource not found');
     await this.assertCanAccess(userId, resource);
 
     // A resource can be published without a file attached yet (admin saved
@@ -52,7 +52,7 @@ export class ResourcesService {
     }
 
     const updated = await Resource.findByIdAndUpdate(resourceId, { $inc: { downloads: 1 } }, { new: true });
-    return updated!.fileUrl;
+    return `/api/v1/resources/${resourceId}/file`; 
   }
 
   /** The single "Featured Toolkit" banner: no dedicated admin flag exists for this (deliberately, to avoid adding editor UI for a one-off) — the most-downloaded Toolkit if one exists, else the most-downloaded resource of any type. Excludes resources with no file attached yet -- featuring one would put a broken download front and center. */

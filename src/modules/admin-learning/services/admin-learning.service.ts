@@ -204,6 +204,12 @@ export class AdminLearningService {
   ) {
     const learningModule = await Module.findById(moduleId);
     if (!learningModule) throw new NotFoundError('Module not found');
+    for (const field of ['videoUrl', 'fileUrl']) {
+      const value = data.body?.[field];
+      if (typeof value === 'string' && value.trim() && !/^https?:\/\//i.test(value.trim())) {
+        throw new Error(`${field} must be an http:// or https:// URL`);
+      }
+    }
 
     // `month` is a legacy ordering field from the pre-Roadmap Year/Programme
     // model — the admin UI no longer collects it directly, so it's assigned
@@ -252,6 +258,15 @@ export class AdminLearningService {
     if (!existing) throw new NotFoundError('Lesson not found');
 
     const update: Record<string, unknown> = { ...data };
+    const body = data.body as Record<string, unknown> | undefined;
+    if (body) {
+      for (const field of ['videoUrl', 'fileUrl']) {
+        const value = body[field];
+        if (typeof value === 'string' && value.trim() && !/^https?:\/\//i.test(value.trim())) {
+          throw new Error(`${field} must be an http:// or https:// URL`);
+        }
+      }
+    }
     delete update.unlocksAt;
     delete update.requiredTier;
     delete update.moduleId;
@@ -300,7 +315,25 @@ export class AdminLearningService {
     const lesson = await Lesson.findById(lessonId);
     if (!lesson) throw new NotFoundError('Lesson not found');
 
-    const { url } = await storageProvider.upload(file, `lessons/${lessonId}`);
+    let url: string;
+    if (lesson.type === 'Video' && (process.env.STORAGE_PROVIDER || 'local').toLowerCase() === 'bunny') {
+      const library = process.env.BUNNY_STREAM_LIBRARY_ID || '';
+      const apiKey = process.env.BUNNY_STREAM_API_KEY || '';
+      if (!library || !apiKey) throw new Error('Bunny Stream video uploads require BUNNY_STREAM_LIBRARY_ID and BUNNY_STREAM_API_KEY');
+      const created = await fetch(`https://video.bunnycdn.com/library/${library}/videos`, {
+        method: 'POST', headers: { AccessKey: apiKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: lesson.title }),
+      });
+      if (!created.ok) throw new Error(`Bunny Stream video creation failed (${created.status})`);
+      const video = await created.json() as { guid: string };
+      const uploaded = await fetch(`https://video.bunnycdn.com/library/${library}/videos/${video.guid}`, {
+        method: 'PUT', headers: { AccessKey: apiKey, 'Content-Type': 'application/octet-stream' }, body: file.buffer as any,
+      });
+      if (!uploaded.ok) throw new Error(`Bunny Stream upload failed (${uploaded.status})`);
+      url = `https://iframe.mediadelivery.net/embed/${library}/${video.guid}`;
+    } else {
+      ({ url } = await storageProvider.upload(file, `lessons/${lessonId}`));
+    }
 
     if (lesson.type === 'Video') {
       lesson.body.videoUrl = url;

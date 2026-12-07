@@ -38,6 +38,8 @@ export interface IUser extends Document {
   passwordResetToken?: string;
   passwordResetExpiry?: Date;
   isActive: boolean;
+  /** Incremented on each successful login; invalidates previously issued access/refresh JWTs. */
+  sessionVersion: number;
   lastLoginAt?: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -135,6 +137,7 @@ const userSchema = new Schema<IUser>(
       default: true,
       index: true,
     },
+    sessionVersion: { type: Number, default: 0, min: 0 },
     lastLoginAt: {
       type: Date,
     },

@@ -1,3 +1,5 @@
+import { StripeService }from '@/core/payments/StripeService';
+import logger from '@/core/logger/logger';
 import { subscriptionService } from '@/modules/subscriptions/services/subscription.service';
 import { Subscription } from '@/modules/subscriptions/schemas/Subscription.schema';
 import { Leader } from '@/modules/leaders/schemas/Leader.schema';
@@ -96,6 +98,18 @@ export class AdminSubscriptionsService {
     });
 
     return { items, totalItems };
+  }
+
+
+  /** Admin-only commitment override: schedules cancellation even before the member's contractual unlock date. */
+  async overrideCancellation(userId: string, adminId: string, reason: string) {
+    const subscription = await Subscription.findOne({ userId, status: 'active', endDate: { $gt: new Date() } }).sort({ startDate: -1 });
+    if (!subscription) throw new NotFoundError('Subscription not found');
+    if (!reason.trim()) throw new AppError(400, 'An override reason is required');
+    if (subscription.stripeSubscriptionId) await StripeService.scheduleCancellation(subscription.stripeSubscriptionId);
+    subscription.autoRenew = false; subscription.cancelledAt = new Date(); await subscription.save();
+    logger.warn('Admin overrode subscription minimum-term cancellation lock', { subscriptionId: subscription._id.toString(), userId, adminId, reason: reason.trim() });
+    return subscription;
   }
 
   async assignMentor(userId: string, leaderId: string | null) {
