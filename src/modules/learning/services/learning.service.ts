@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import {
   Lesson,
   Module,
@@ -7,6 +8,7 @@ import {
   IUserLessonProgress,
   LessonStatus,
   MembershipTier,
+  ILessonBody,
 } from '@/modules/learning/schemas/Learning.schema';
 import { Roadmap } from '@/modules/learning/schemas/Roadmap.schema';
 import { RoadmapWeek } from '@/modules/learning/schemas/RoadmapWeek.schema';
@@ -18,6 +20,27 @@ import { NotFoundError, AuthorizationError } from '@/core/errors/AppError';
 import logger from '@/core/logger/logger';
 
 const TIER_RANK: Record<MembershipTier, number> = { Pathway: 1, Plus: 2, Mentorship: 3 };
+
+/** Return a time-limited Bunny Stream embed URL only after the member endpoint has
+ * already checked authentication, lesson unlock date, and membership tier. */
+function secureLessonBody(body: ILessonBody): ILessonBody {
+  if (!body.videoUrl || !process.env.BUNNY_STREAM_TOKEN_AUTH_KEY) return body;
+  try {
+    const url = new URL(body.videoUrl);
+    if (!url.hostname.endsWith('mediadelivery.net')) return body;
+    const match = url.pathname.match(/\/embed\/(\d+)\/([a-f0-9-]+)/i);
+    if (!match) return body;
+    const configuredLibrary = process.env.BUNNY_STREAM_LIBRARY_ID || '';
+    if (configuredLibrary && match[1] !== configuredLibrary) return body;
+    const expires = Math.floor(Date.now() / 1000) + 4 * 60 * 60;
+    const token = crypto.createHash('sha256').update(`${process.env.BUNNY_STREAM_TOKEN_AUTH_KEY}${match[2]}${expires}`).digest('hex');
+    url.searchParams.set('token', token);
+    url.searchParams.set('expires', String(expires));
+    return { ...body, videoUrl: url.toString() };
+  } catch {
+    return body;
+  }
+}
 
 // How many years back from the current year members can browse in My
 // Learning (inclusive of the current year). Per product direction: never
@@ -211,7 +234,7 @@ export class LearningService {
       progressPercent: progress?.progressPercent ?? 0,
       status: progress?.status ?? 'not-started',
       access: lesson.access,
-      body: lesson.body,
+      body: secureLessonBody(lesson.body),
     };
   }
 
@@ -266,7 +289,7 @@ export class LearningService {
           status,
           access: lesson.access,
           lockReason,
-          body: canAccess ? lesson.body : undefined,
+          body: canAccess ? secureLessonBody(lesson.body) : undefined,
         };
       })
     );
@@ -421,7 +444,7 @@ export class LearningService {
         lockReason: !canAccess
           ? `Unlocks ${new Date(lesson.access.unlocksAt).toLocaleDateString()}`
           : undefined,
-        body: canAccess ? lesson.body : undefined,
+        body: canAccess ? secureLessonBody(lesson.body) : undefined,
       },
     ];
   }

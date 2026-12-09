@@ -73,7 +73,7 @@ export class AuditService {
    */
   async logSubscriptionEvent(
     userId: string,
-    action: 'SUBSCRIPTION_UPGRADED' | 'SUBSCRIPTION_DOWNGRADED' | 'SUBSCRIPTION_CANCELLED',
+    action: 'SUBSCRIPTION_UPGRADED' | 'SUBSCRIPTION_DOWNGRADED' | 'SUBSCRIPTION_CANCELLED' | 'ADMIN_SUBSCRIPTION_CANCEL_OVERRIDE',
     subscriptionId: string,
     details: Record<string, any>,
     ipAddress: string,

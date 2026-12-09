@@ -1,7 +1,9 @@
 import { Request, Response } from 'express';
-import { subscriptionService } from '@/modules/subscriptions/services/subscription.service';
+import { subscriptionService, commitmentEndDateFor, minimumTermMonthsFor } from '@/modules/subscriptions/services/subscription.service';
 import { generateReceiptPdf } from '@/modules/subscriptions/services/receipt.service';
 import { SubscriptionDocument } from '@/modules/subscriptions/schemas/Subscription.schema';
+import { BillingInvoice } from '@/modules/subscriptions/schemas/BillingInvoice.schema';
+import { Types } from 'mongoose';
 import { enhancedEntitlementsService } from '@/modules/entitlements/services/entitlements.service.enhanced';
 import { authRepository } from '@/modules/auth/repositories/auth.repository';
 import { ResponseHandler } from '@/core/response/ResponseHandler';
@@ -11,7 +13,7 @@ import { PaginationHelper } from '@/core/pagination/PaginationHelper';
 
 /** Adds the computed `cancelled` flag the frontend gates its Cancel button on. */
 function toSubscriptionDto(subscription: SubscriptionDocument) {
-  return { ...subscription.toObject(), cancelled: Boolean(subscription.cancelledAt) };
+  return { ...subscription.toObject(), cancelled: Boolean(subscription.cancelledAt), commitmentEndDate: commitmentEndDateFor(subscription), minimumTermMonths: subscription.minimumTermMonths || minimumTermMonthsFor(subscription.tier, subscription.billingCycle) };
 }
 
 export class SubscriptionController {
@@ -37,17 +39,42 @@ export class SubscriptionController {
   getInvoices = asyncHandler(async (req: Request, res: Response) => {
     const userId = (req as any).user?.userId;
     const { page, limit } = PaginationHelper.parse({ page: req.query.page as string, limit: req.query.limit as string });
+    const userObjectId = new Types.ObjectId(userId);
 
-    const { items, totalItems } = await subscriptionService.getBillingHistory(userId, page, limit);
+    const [stripeInvoices, localRecords] = await Promise.all([
+      BillingInvoice.find({ userId: userObjectId }).sort({ paidAt: -1, createdAt: -1 }),
+      subscriptionService.getBillingHistory(userId, 1, 1000),
+    ]);
 
-    const invoices = items.map((sub) => ({
-      id: sub._id.toString(),
-      invoiceNumber: `INV-${sub.createdAt.getFullYear()}-${sub._id.toString().slice(-6).toUpperCase()}`,
-      dateLabel: sub.createdAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
-      amountLabel: `£${sub.amount.toFixed(2)}`,
-      status: 'Paid' as const,
+    const invoiceSubscriptionIds = new Set(stripeInvoices.map((row) => row.stripeSubscriptionId).filter(Boolean));
+    const rows: Array<{ sortDate: Date; dto: any }> = stripeInvoices.map((row) => ({
+      sortDate: row.paidAt || row.createdAt,
+      dto: {
+        id: row._id.toString(),
+        invoiceNumber: row.invoiceNumber,
+        dateLabel: (row.paidAt || row.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
+        amountLabel: `${row.currency === 'GBP' ? '£' : `${row.currency} `}${row.amount.toFixed(2)}`,
+        status: row.status === 'paid' ? 'Paid' : row.status === 'failed' ? 'Failed' : 'Pending',
+      },
     }));
 
+    for (const sub of localRecords.items) {
+      if (sub.stripeSubscriptionId && invoiceSubscriptionIds.has(sub.stripeSubscriptionId)) continue;
+      rows.push({
+        sortDate: sub.createdAt,
+        dto: {
+          id: sub._id.toString(),
+          invoiceNumber: `INV-${sub.createdAt.getFullYear()}-${sub._id.toString().slice(-6).toUpperCase()}`,
+          dateLabel: sub.createdAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
+          amountLabel: `£${sub.amount.toFixed(2)}`,
+          status: sub.status === 'pending' ? 'Pending' : sub.status === 'expired' ? 'Failed' : 'Paid',
+        },
+      });
+    }
+
+    rows.sort((a, b) => b.sortDate.getTime() - a.sortDate.getTime());
+    const totalItems = rows.length;
+    const invoices = rows.slice((page - 1) * limit, page * limit).map((row) => row.dto);
     ResponseHandler.paginated(res, 200, 'Billing history retrieved successfully', invoices, PaginationHelper.createMeta(page, limit, totalItems));
   });
 
@@ -60,20 +87,28 @@ export class SubscriptionController {
     const userId = (req as any).user?.userId;
     const { invoiceId } = req.params;
 
-    const [subscription, user] = await Promise.all([
+    const [invoice, subscription, user] = await Promise.all([
+      BillingInvoice.findOne({ _id: invoiceId, userId: new Types.ObjectId(userId) }),
       subscriptionService.getOwnedBillingRecord(userId, invoiceId),
       authRepository.findById(userId),
     ]);
 
-    if (!subscription || !user) {
+    if (invoice?.invoicePdfUrl) {
+      res.redirect(302, invoice.invoicePdfUrl);
+      return;
+    }
+
+    const receiptSubscription = subscription || (invoice?.subscriptionId
+      ? await subscriptionService.getOwnedBillingRecord(userId, invoice.subscriptionId.toString())
+      : null);
+    if (!receiptSubscription || !user) {
       ResponseHandler.notFound(res, 'Receipt not found');
       return;
     }
 
-    const pdf = await generateReceiptPdf(subscription, user);
-
+    const pdf = await generateReceiptPdf(receiptSubscription, user);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="PBT-Receipt-${subscription._id.toString().slice(-6).toUpperCase()}.pdf"`);
+    res.setHeader('Content-Disposition', `attachment; filename="PBT-Receipt-${receiptSubscription._id.toString().slice(-6).toUpperCase()}.pdf"`);
     res.send(pdf);
   });
 

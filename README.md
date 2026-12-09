@@ -44,7 +44,7 @@ src/
 
 ```bash
 # Install dependencies
-pnpm install
+npm ci
 
 # Create .env file
 cp .env.example .env
@@ -307,3 +307,11 @@ For issues and questions, contact the development team.
 ---
 
 Built with ❤️ for Property Business Training UK
+
+## Stripe minimum-term billing
+
+Monthly-labelled tiers are charged as one upfront commitment block: Pathway £99 × 4 (£396) and renews every 4 months; Plus £249 × 6 (£1,494) and renews every 6 months; Masterplan £449 × 12 (£5,388) and renews every 12 months. Annual catalogue prices are billed upfront yearly (£990 / £2,490 / £4,490 before VAT). Stripe creates the recurring invoice automatically; configure webhooks `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid` (or `invoice.payment_succeeded`), `invoice.payment_failed`, and optionally `invoice.payment_action_required`. No application cron is needed for Stripe-managed renewals.
+
+`STORAGE_PROVIDER` supports `local` (default, local uploads), `cloudinary`, and `bunny` (private Bunny Storage files plus Bunny Stream videos). Use `npm ci` and the npm `package-lock.json`; the stale pnpm lockfile was removed so the lockfiles no longer disagree.
+
+VAT note: Stripe Prices use `tax_behavior=exclusive`. `STRIPE_AUTOMATIC_TAX=false` is the safe default; this means Checkout charges the price before VAT until PBT enables/configures Stripe Tax and sets this variable to `true`. Do not describe VAT as collected until a test Checkout confirms the tax line.

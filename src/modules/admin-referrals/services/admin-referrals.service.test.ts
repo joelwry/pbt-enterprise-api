@@ -17,9 +17,9 @@ describe('adminReferralsService.markPaid (integration, real test DB)', () => {
   });
 
   async function createEarnedReferral() {
-    const referrer = await User.create({ email: 'referrer@test.pbt', password: 'Passw0rd!', fullName: 'Referrer', role: 'member' });
-    const referred = await User.create({ email: 'referred@test.pbt', password: 'Passw0rd!', fullName: 'Referred Member', role: 'member' });
-    const admin = await User.create({ email: 'admin@test.pbt', password: 'Passw0rd!', fullName: 'Ops Admin', role: 'admin' });
+    const referrer = await User.create({ email: 'referrer@test.pbt', password: 'TestPass123!', fullName: 'Referrer', role: 'member' });
+    const referred = await User.create({ email: 'referred@test.pbt', password: 'TestPass123!', fullName: 'Referred Member', role: 'member' });
+    const admin = await User.create({ email: 'admin@test.pbt', password: 'TestPass123!', fullName: 'Ops Admin', role: 'admin' });
 
     const referral = await Referral.create({
       referrerId: referrer._id,
@@ -63,9 +63,9 @@ describe('adminReferralsService.markPaid (integration, real test DB)', () => {
   });
 
   it('cannot mark a referral as paid before it has qualified (no reward earned yet)', async () => {
-    const referrer = await User.create({ email: 'referrer2@test.pbt', password: 'Passw0rd!', fullName: 'Referrer Two', role: 'member' });
-    const referred = await User.create({ email: 'referred2@test.pbt', password: 'Passw0rd!', fullName: 'Referred Two', role: 'member' });
-    const admin = await User.create({ email: 'admin2@test.pbt', password: 'Passw0rd!', fullName: 'Ops Admin Two', role: 'admin' });
+    const referrer = await User.create({ email: 'referrer2@test.pbt', password: 'TestPass123!', fullName: 'Referrer Two', role: 'member' });
+    const referred = await User.create({ email: 'referred2@test.pbt', password: 'TestPass123!', fullName: 'Referred Two', role: 'member' });
+    const admin = await User.create({ email: 'admin2@test.pbt', password: 'TestPass123!', fullName: 'Ops Admin Two', role: 'admin' });
 
     const pendingReferral = await Referral.create({
       referrerId: referrer._id,

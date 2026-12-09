@@ -1,7 +1,8 @@
 import { Resource, IResource, ResourceType, ResourceTier } from '@/modules/resources/schemas/Resource.schema';
 import { storageProvider, UploadedFile } from '@/core/storage';
-import { NotFoundError } from '@/core/errors/AppError';
+import { NotFoundError, AppError } from '@/core/errors/AppError';
 import logger from '@/core/logger/logger';
+import crypto from 'crypto';
 
 export type AdminResourceStatus = 'Published' | 'Draft';
 
@@ -15,6 +16,15 @@ function engagementLabelOf(resource: IResource): string {
   return `${resource.downloads} downloads`;
 }
 
+function adminStreamEmbed(resource: IResource): string {
+  const library = process.env.BUNNY_STREAM_LIBRARY_ID || '';
+  const key = process.env.BUNNY_STREAM_TOKEN_AUTH_KEY || '';
+  if (!library || !key || !resource.storageKey) return resource.fileUrl;
+  const expires = Math.floor(Date.now() / 1000) + 4 * 60 * 60;
+  const token = crypto.createHash('sha256').update(`${key}${resource.storageKey}${expires}`).digest('hex');
+  return `https://iframe.mediadelivery.net/embed/${library}/${resource.storageKey}?token=${token}&expires=${expires}`;
+}
+
 function toAdminResource(resource: IResource) {
   return {
     id: resource._id,
@@ -26,7 +36,11 @@ function toAdminResource(resource: IResource) {
     description: resource.description,
     visibility: resource.requiredTier,
     metaLabel: resource.metaLabel,
-    fileUrl: resource.fileUrl,
+    fileUrl: resource.storageProvider === 'bunny-stream' ? adminStreamEmbed(resource) : resource.fileUrl,
+    fileSource: resource.fileSource,
+    storageProvider: resource.storageProvider,
+    fileSize: resource.fileSize,
+    thumbnailUrl: resource.thumbnailUrl || '',
   };
 }
 
@@ -38,6 +52,10 @@ export interface AdminResourceInput {
   requiredTier: ResourceTier;
   isDraft: boolean;
   metaLabel?: string;
+  thumbnailUrl?: string;
+  fileUrl?: string;
+  fileSource?: 'upload' | 'external';
+  fileSize?: number;
 }
 
 export class AdminResourcesService {
@@ -89,6 +107,22 @@ export class AdminResourcesService {
   }
 
   async createResource(userId: string, input: AdminResourceInput) {
+    let fileFields: { fileUrl?: string; fileSource?: 'upload' | 'external'; storageProvider?: string; storageKey?: string } = {};
+    const pastedUrl = input.fileUrl?.trim();
+    if (pastedUrl) {
+      if (!/^https?:\/\//i.test(pastedUrl)) throw new AppError(400, 'Resource URL must start with http:// or https://');
+      const parsed = new URL(pastedUrl);
+      const streamMatch = parsed.hostname.endsWith('mediadelivery.net') ? parsed.pathname.match(/\/embed\/(\d+)\/([a-f0-9-]+)/i) : null;
+      const bunnyCdnHost = (process.env.BUNNY_CDN_HOSTNAME || '').replace(/^https?:\/\//, '').replace(/\/$/, '').toLowerCase();
+      if (streamMatch && streamMatch[1] === (process.env.BUNNY_STREAM_LIBRARY_ID || '')) {
+        fileFields = { fileUrl: `https://iframe.mediadelivery.net/embed/${streamMatch[1]}/${streamMatch[2]}`, fileSource: 'upload', storageProvider: 'bunny-stream', storageKey: streamMatch[2] };
+      } else if (bunnyCdnHost && parsed.hostname.toLowerCase() === bunnyCdnHost) {
+        const storageKey = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
+        fileFields = { fileUrl: `bunny-storage://${storageKey}`, fileSource: 'upload', storageProvider: 'bunny', storageKey };
+      } else {
+        fileFields = { fileUrl: pastedUrl, fileSource: 'external', storageProvider: 'external', storageKey: '' };
+      }
+    }
     const resource = await Resource.create({
       title: input.title,
       description: input.description,
@@ -96,6 +130,8 @@ export class AdminResourcesService {
       requiredTier: input.requiredTier,
       fileType: input.fileType,
       metaLabel: input.metaLabel ?? '',
+      thumbnailUrl: input.thumbnailUrl?.trim() || '',
+      ...fileFields,
       isDraft: input.isDraft,
       createdBy: userId,
     });
@@ -103,7 +139,7 @@ export class AdminResourcesService {
     return toAdminResource(resource);
   }
 
-  async updateResource(resourceId: string, input: Partial<AdminResourceInput> & { fileUrl?: string; fileSize?: number }) {
+  async updateResource(resourceId: string, input: Partial<AdminResourceInput> & { fileUrl?: string; fileSize?: number; fileSource?: 'upload' | 'external' }) {
     const update: Record<string, unknown> = {};
     if (input.title !== undefined) update.title = input.title;
     if (input.description !== undefined) update.description = input.description;
@@ -111,13 +147,45 @@ export class AdminResourcesService {
     if (input.requiredTier !== undefined) update.requiredTier = input.requiredTier;
     if (input.fileType !== undefined) update.fileType = input.fileType;
     if (input.metaLabel !== undefined) update.metaLabel = input.metaLabel;
+    if (input.thumbnailUrl !== undefined) {
+      const value = input.thumbnailUrl.trim();
+      if (value && !/^https?:\/\//i.test(value)) throw new AppError(400, 'Thumbnail URL must start with http:// or https://');
+      update.thumbnailUrl = value;
+    }
     if (input.isDraft !== undefined) update.isDraft = input.isDraft;
-    if (input.fileUrl !== undefined) update.fileUrl = input.fileUrl;
+    if (input.fileUrl !== undefined) {
+      const url = input.fileUrl.trim();
+      if (url && !/^https?:\/\//i.test(url)) throw new AppError(400, 'Resource URL must start with http:// or https://');
+      const parsed = url ? new URL(url) : null;
+      const streamMatch = parsed?.hostname.endsWith('mediadelivery.net') ? parsed.pathname.match(/\/embed\/(\d+)\/([a-f0-9-]+)/i) : null;
+      const bunnyCdnHost = (process.env.BUNNY_CDN_HOSTNAME || '').replace(/^https?:\/\//, '').replace(/\/$/, '').toLowerCase();
+      if (streamMatch && streamMatch[1] === (process.env.BUNNY_STREAM_LIBRARY_ID || '')) {
+        update.fileUrl = `https://iframe.mediadelivery.net/embed/${streamMatch[1]}/${streamMatch[2]}`;
+        update.fileSource = 'upload'; update.storageProvider = 'bunny-stream'; update.storageKey = streamMatch[2];
+      } else if (parsed && bunnyCdnHost && parsed.hostname.toLowerCase() === bunnyCdnHost) {
+        const storageKey = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
+        update.fileUrl = `bunny-storage://${storageKey}`; update.fileSource = 'upload'; update.storageProvider = 'bunny'; update.storageKey = storageKey;
+      } else {
+        update.fileUrl = url; update.fileSource = input.fileSource ?? 'external'; update.storageProvider = 'external'; update.storageKey = '';
+      }
+    }
+    if (input.fileSource !== undefined) update.fileSource = input.fileSource;
     if (input.fileSize !== undefined) update.fileSize = input.fileSize;
 
     const resource = await Resource.findByIdAndUpdate(resourceId, update, { new: true });
     if (!resource) throw new NotFoundError('Resource not found');
     return toAdminResource(resource);
+  }
+
+  private async uploadBunnyStream(file: UploadedFile, title: string) {
+    const library = process.env.BUNNY_STREAM_LIBRARY_ID || ''; const apiKey = process.env.BUNNY_STREAM_API_KEY || '';
+    if (!library || !apiKey) throw new Error('Bunny Stream requires BUNNY_STREAM_LIBRARY_ID and BUNNY_STREAM_API_KEY');
+    const created = await fetch(`https://video.bunnycdn.com/library/${library}/videos`, { method: 'POST', headers: { AccessKey: apiKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ title }) });
+    if (!created.ok) throw new Error(`Bunny Stream create failed (${created.status})`);
+    const video = await created.json() as { guid: string };
+    const upload = await fetch(`https://video.bunnycdn.com/library/${library}/videos/${video.guid}`, { method: 'PUT', headers: { AccessKey: apiKey, 'Content-Type': 'application/octet-stream' }, body: file.buffer as any });
+    if (!upload.ok) throw new Error(`Bunny Stream upload failed (${upload.status})`);
+    return { url: `https://iframe.mediadelivery.net/embed/${library}/${video.guid}`, storageKey: video.guid };
   }
 
   async deleteResource(resourceId: string) {
@@ -130,12 +198,15 @@ export class AdminResourcesService {
     const resource = await Resource.findById(resourceId);
     if (!resource) throw new NotFoundError('Resource not found');
 
-    const { url } = await storageProvider.upload(file, `resources/${resourceId}`);
-    resource.fileUrl = url;
+    const uploaded = file.mimeType.startsWith('video/') && process.env.STORAGE_PROVIDER === 'bunny' ? await this.uploadBunnyStream(file, resource.title) : await storageProvider.upload(file, `resources/${resourceId}`);
+    resource.fileUrl = uploaded.url;
+    resource.storageKey = uploaded.storageKey;
+    resource.fileSource = 'upload';
+    resource.storageProvider = file.mimeType.startsWith('video/') && process.env.STORAGE_PROVIDER === 'bunny' ? 'bunny-stream' : (process.env.STORAGE_PROVIDER || 'local');
     resource.fileSize = file.buffer.length;
     await resource.save();
 
-    logger.info('Resource file uploaded', { resourceId, url });
+    logger.info('Resource file uploaded', { resourceId, url: resource.fileUrl });
     return toAdminResource(resource);
   }
 }

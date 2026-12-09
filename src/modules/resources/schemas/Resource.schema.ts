@@ -17,8 +17,12 @@ export interface IResource extends Document {
   metaLabel: string;
   /** Empty until an admin uploads a file via the storage abstraction. */
   fileUrl: string;
+  fileSource: 'upload' | 'external';
+  storageProvider: string;
+  storageKey?: string;
   fileType: string;
   fileSize: number;
+  thumbnailUrl?: string;
   tags: string[];
   downloads: number;
   createdBy: Types.ObjectId;
@@ -58,10 +62,10 @@ const resourceSchema = new Schema<IResource>(
       type: String,
       default: '',
     },
-    fileUrl: {
-      type: String,
-      default: '',
-    },
+    fileUrl: { type: String, default: '' },
+    fileSource: { type: String, enum: ['upload', 'external'], default: 'upload' },
+    storageProvider: { type: String, default: 'legacy' },
+    storageKey: { type: String, default: '' },
     fileType: {
       type: String,
       required: true,
@@ -70,6 +74,7 @@ const resourceSchema = new Schema<IResource>(
       type: Number,
       default: 0,
     },
+    thumbnailUrl: { type: String, default: '' },
     tags: [
       {
         type: String,

@@ -3,6 +3,7 @@ import logger from '@/core/logger/logger';
 import { ResponseHandler } from '@/core/response/ResponseHandler';
 import { asyncHandler } from '@/core/middleware/asyncHandler';
 import mongoose from 'mongoose';
+import { config, isEmailProviderConfigured } from '@/config/environment'; // ← NEW
 
 const router = Router();
 
@@ -64,6 +65,39 @@ router.get(
 );
 
 /**
+ * Active MongoDB health check - runs a ping command against the connected database.
+ * The response time can be used by external monitors to track database latency.
+ */
+router.get(
+  '/health/mongodb',
+  asyncHandler(async (_req: Request, res: Response) => {
+    const startedAt = Date.now();
+    const db = mongoose.connection.db;
+
+    if (!db) {
+      logger.warn('MongoDB health check failed: connection is not initialized');
+      ResponseHandler.error(res, 503, 'MongoDB is unavailable');
+      return;
+    }
+
+    try {
+      await db.admin().ping();
+      ResponseHandler.ok(res, 'MongoDB ping successful', {
+        status: 'healthy',
+        connected: true,
+        responseTimeMs: Date.now() - startedAt,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (error) {
+      logger.error('MongoDB health check failed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      ResponseHandler.error(res, 503, 'MongoDB ping failed');
+    }
+  })
+);
+
+/**
  * Readiness check - deployment probe
  * Verifies that all dependencies are ready before accepting traffic
  */
@@ -90,12 +124,13 @@ router.get(
       checks.storage.message = 'Cloudinary not configured';
     }
 
-    // Check email configuration
-    if (!process.env.SMTP_HOST) {
-      logger.warn('SMTP not configured - email features unavailable');
+    // ↓↓↓ NEW: check the provider selected by EMAIL_PROVIDER (not SMTP-only)
+    if (!isEmailProviderConfigured()) {
+      logger.warn(`Email provider '${config.EMAIL_PROVIDER}' is not configured - email features unavailable`);
       checks.email.status = 'error';
-      checks.email.message = 'SMTP not configured';
+      checks.email.message = `Email provider '${config.EMAIL_PROVIDER}' credentials or sender are missing`;
     }
+    // ↑↑↑ end of new block
 
     if(!process.env.STRIPE_SECRET_KEY){
       logger.warn('Payment not configured - in app payment features unavailable');

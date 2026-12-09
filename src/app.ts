@@ -69,6 +69,9 @@ export function createApp(): Application {
     app.use(helmet({
       contentSecurityPolicy: false, // We handle CSP separately
       crossOriginEmbedderPolicy: false,
+      // Member/admin previews are rendered in iframes served by the separate Next.js origin.
+      // File endpoints still enforce signed access and membership/admin authorization.
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
     }));
   }
 
@@ -106,15 +109,14 @@ export function createApp(): Application {
   app.use(healthRoutes);
 
   // ==================== LOCAL UPLOADS (dev/test storage only) ====================
-  // helmet's default Cross-Origin-Resource-Policy: same-origin (set above) blocks the
-  // frontend -- a different origin in dev, and likely a different subdomain/host in any
-  // real deployment too -- from ever rendering these as <img>/<video> at all. These are
-  // meant to be publicly embeddable uploaded assets, so relax it just for this path.
+  // Keep non-resource uploads (e.g. public lesson imagery) cross-origin embeddable.
+  // Resource files are denied below and delivered only after authenticated entitlement checks.
   app.use('/uploads', (req: Request, res: Response, next: NextFunction) => {
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     next();
   });
-  app.use('/uploads', express.static('uploads'));
+  app.use('/uploads/resources', (_req: Request, res: Response) => res.status(403).json({ success: false, message: 'Resource files require authenticated access' }));
+  app.use('/uploads', express.static('uploads')); 
 
   // ==================== API ROUTES ====================
   app.use(`/api/${config.API_VERSION}/auth`, authRoutes);

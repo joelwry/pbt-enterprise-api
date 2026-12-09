@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { JwtHelper, JwtPayload } from '@/core/auth/JwtHelper';
 import { AuthenticationError, AuthorizationError } from '@/core/errors/AppError';
 import logger from '@/core/logger/logger';
+import { User } from '@/modules/users/schemas/User.schema';
 
 declare global {
   namespace Express {
@@ -15,22 +16,21 @@ declare global {
  * Authentication middleware - verifies JWT token
  */
 export const authenticate = (req: Request, res: Response, next: NextFunction): void => {
-  try {
-    const token = extractToken(req);
-
-    if (!token) {
-      throw new AuthenticationError('No token provided');
+  void (async () => {
+    try {
+      const token = extractToken(req);
+      if (!token) throw new AuthenticationError('No token provided');
+      const payload = JwtHelper.verifyAccessToken(token);
+      const account = await User.findById(payload.userId).select('sessionVersion isActive').lean();
+      if (!account || account.isActive === false || (payload.sessionVersion ?? 0) !== (account.sessionVersion ?? 0)) {
+        throw new AuthenticationError('This account is signed in elsewhere or the session has expired. Please sign in again.');
+      }
+      req.user = payload;
+      next();
+    } catch (error) {
+      next(error instanceof AuthenticationError ? error : new AuthenticationError('Invalid or expired token'));
     }
-
-    const payload = JwtHelper.verifyAccessToken(token);
-    req.user = payload;
-    next();
-  } catch (error) {
-    if (error instanceof AuthenticationError) {
-      throw error;
-    }
-    throw new AuthenticationError('Invalid or expired token');
-  }
+  })();
 };
 
 /**

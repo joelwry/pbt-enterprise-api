@@ -94,13 +94,19 @@ export class AuthService {
       throw new AuthenticationError('Invalid email or password');
     }
 
-    // Update last login
-    await this.authRepository.updateLastLogin(user._id.toString());
+    // Atomic increment avoids a race if two login requests arrive at nearly
+    // the same time. Only the last version remains valid for API requests.
+    const sessionState = await User.findOneAndUpdate(
+      { _id: user._id, isActive: true },
+      { $inc: { sessionVersion: 1 }, $set: { lastLoginAt: new Date() } },
+      { new: true }
+    ).select('sessionVersion');
+    if (!sessionState) throw new AuthenticationError('Account is inactive');
 
     logger.info(`User logged in: ${user.email}`);
 
-    // Generate tokens
-    const tokens = this.generateTokens(user._id.toString(), user.email, user.role);
+    // Generate tokens with the atomically issued session version.
+    const tokens = this.generateTokens(user._id.toString(), user.email, user.role, sessionState.sessionVersion ?? 1);
 
     return {
       user: {
@@ -124,8 +130,11 @@ export class AuthService {
     if (!user) {
       throw new NotFoundError('User not found');
     }
+    if (!user.isActive || (payload.sessionVersion ?? 0) !== (user.sessionVersion ?? 0)) {
+      throw new AuthenticationError('This session is no longer active. Please sign in again.');
+    }
 
-    const newTokens = this.generateTokens(user._id.toString(), user.email, user.role);
+    const newTokens = this.generateTokens(user._id.toString(), user.email, user.role, user.sessionVersion ?? 0);
     logger.debug(`Access token refreshed for user: ${user.email}`);
 
     return newTokens;
@@ -285,9 +294,10 @@ export class AuthService {
     }
 
     user.password = newPassword;
+    user.sessionVersion = (user.sessionVersion ?? 0) + 1;
     await user.save();
 
-    logger.info(`Password changed: ${user.email}`);
+    logger.info(`Password changed and prior sessions invalidated: ${user.email}`);
   }
 
   /**
@@ -312,8 +322,8 @@ export class AuthService {
   /**
    * Generate JWT tokens
    */
-  private generateTokens(userId: string, email: string, role: string): AuthTokens {
-    const payload = { userId, email, role };
+  private generateTokens(userId: string, email: string, role: string, sessionVersion = 0): AuthTokens {
+    const payload = { userId, email, role, sessionVersion };
 
     return {
       accessToken: JwtHelper.generateAccessToken(payload),

@@ -27,8 +27,8 @@ describe('Referral payout route permissions (integration, real app + real test D
   });
 
   async function seedEarnedReferral() {
-    const referrer = await User.create({ email: 'referrer@test.pbt', password: 'Passw0rd!', fullName: 'Referrer', role: 'member' });
-    const referred = await User.create({ email: 'referred@test.pbt', password: 'Passw0rd!', fullName: 'Referred', role: 'member' });
+    const referrer = await User.create({ email: 'referrer@test.pbt', password: 'TestPass123!', fullName: 'Referrer', role: 'member' });
+    const referred = await User.create({ email: 'referred@test.pbt', password: 'TestPass123!', fullName: 'Referred', role: 'member' });
     const referral = await Referral.create({
       referrerId: referrer._id,
       referredUserId: referred._id,
@@ -60,7 +60,7 @@ describe('Referral payout route permissions (integration, real app + real test D
 
   it('an admin gets 200 marking the same referral as paid', async () => {
     const { referral } = await seedEarnedReferral();
-    const admin = await User.create({ email: 'admin@test.pbt', password: 'Passw0rd!', fullName: 'Ops Admin', role: 'admin' });
+    const admin = await User.create({ email: 'admin@test.pbt', password: 'TestPass123!', fullName: 'Ops Admin', role: 'admin' });
     const adminToken = JwtHelper.generateAccessToken({ userId: admin._id.toString(), email: admin.email, role: 'admin' });
 
     const res = await request(app)

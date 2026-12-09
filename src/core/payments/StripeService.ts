@@ -50,16 +50,32 @@ export class StripeService {
    * deactivating whatever Price it's superseding via deactivatePrice().
    */
   static async createPrice(productId: string, tier: BillingTier, billingCycle: BillingCycle, amountMajorUnits: number, currency = 'gbp'): Promise<Stripe.Price> {
+    const commitmentMonths = billingCycle === 'monthly' ? (tier === 'pathway' ? 4 : tier === 'plus' ? 6 : 12) : 12;
+    const stripeChargeAmount = billingCycle === 'monthly' ? amountMajorUnits * commitmentMonths : amountMajorUnits;
     const price = await this.getClient().prices.create({
       product: productId,
       currency,
-      unit_amount: Math.round(amountMajorUnits * 100),
-      recurring: { interval: billingCycle === 'monthly' ? 'month' : 'year' },
+      // Monthly-labelled plans collect the complete minimum commitment upfront,
+      // then renew every commitment block (4/6/12 months) rather than leaving
+      // the next monthly payment optional and allowing members to evade the term.
+      unit_amount: Math.round(stripeChargeAmount * 100),
+      recurring: { interval: billingCycle === 'monthly' ? 'month' : 'year', ...(billingCycle === 'monthly' ? { interval_count: commitmentMonths } : {}) },
       tax_behavior: 'exclusive',
-      metadata: { tierKey: tier, billingCycle },
+      metadata: { tierKey: tier, billingCycle, minimumTermMonths: String(commitmentMonths), baseMonthlyAmount: String(amountMajorUnits) },
     });
     logger.info('Stripe Price created', { tier, billingCycle, amountMajorUnits, priceId: price.id });
     return price;
+  }
+
+  static async isPriceConfiguredForCommitment(priceId: string, months: number): Promise<boolean> {
+    try {
+      const price = await this.getClient().prices.retrieve(priceId);
+      return price.recurring?.interval === 'month'
+        && price.recurring.interval_count === months
+        && price.metadata?.minimumTermMonths === String(months);
+    } catch {
+      return false;
+    }
   }
 
   /** Archives a superseded Price so it can no longer be used for new Checkout Sessions -- existing subscriptions on it are unaffected. */
@@ -77,6 +93,7 @@ export class StripeService {
   }): Promise<Stripe.Checkout.Session> {
     const session = await this.getClient().checkout.sessions.create({
       mode: 'subscription',
+      ...(config.STRIPE_AUTOMATIC_TAX === 'true' ? { automatic_tax: { enabled: true }, billing_address_collection: 'required' as const } : { automatic_tax: { enabled: false } }),
       line_items: [{ price: options.priceId, quantity: 1 }],
       success_url: options.successUrl,
       cancel_url: options.cancelUrl,
@@ -92,6 +109,18 @@ export class StripeService {
     logger.info('Stripe Checkout Session created', { sessionId: session.id, metadata: options.metadata });
     return session;
   }
+
+
+  /** Stops renewal at the end of the current paid billing period. */
+  static async scheduleCancellation(subscriptionId: string): Promise<Stripe.Subscription> {
+    return this.getClient().subscriptions.update(subscriptionId, { cancel_at_period_end: true });
+  }
+
+  /** Immediately ends an old plan after the replacement Checkout has been paid. Stripe creates prorations for unused time. */
+  static async cancelReplacedSubscription(subscriptionId: string): Promise<Stripe.Subscription> {
+    return this.getClient().subscriptions.cancel(subscriptionId, { invoice_now: true, prorate: true });
+  }
+
 
   /**
    * Verifies the webhook signature -- throws if the payload was tampered

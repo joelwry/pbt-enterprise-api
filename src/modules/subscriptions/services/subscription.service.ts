@@ -12,6 +12,17 @@ import { Types } from 'mongoose';
  * by admin-members.service.ts to derive a member's real tier/status
  * instead of re-deriving entitlement a second, potentially inconsistent way.
  */
+export function minimumTermMonthsFor(tier: SubscriptionDocument['tier'], cycle: SubscriptionDocument['billingCycle']): number {
+  if (cycle === 'annual') return 12;
+  return tier === 'pathway' ? 4 : tier === 'plus' ? 6 : 12;
+}
+
+export function commitmentEndDateFor(sub: SubscriptionDocument): Date {
+  if (sub.commitmentEndDate instanceof Date && !Number.isNaN(sub.commitmentEndDate.getTime())) return sub.commitmentEndDate;
+  const date = new Date(sub.startDate); const day = date.getDate(); date.setDate(1); date.setMonth(date.getMonth() + minimumTermMonthsFor(sub.tier, sub.billingCycle));
+  date.setDate(Math.min(day, new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate())); return date;
+}
+
 export function isEntitled(sub: SubscriptionDocument | null): boolean {
   return sub !== null && sub.status === 'active' && sub.endDate > new Date();
 }
@@ -76,7 +87,11 @@ export class SubscriptionService {
         { status: 'cancelled', cancelledAt: new Date() }
       );
 
-      const endDate = new Date();
+      const startDate = new Date();
+      const minimumTermMonths = billingCycle === 'annual' ? 12 : tier === 'pathway' ? 4 : tier === 'plus' ? 6 : 12;
+      const commitmentEndDate = new Date(startDate);
+      const commitmentDay = commitmentEndDate.getDate(); commitmentEndDate.setDate(1); commitmentEndDate.setMonth(commitmentEndDate.getMonth() + minimumTermMonths); commitmentEndDate.setDate(Math.min(commitmentDay, new Date(commitmentEndDate.getFullYear(), commitmentEndDate.getMonth() + 1, 0).getDate()));
+      const endDate = new Date(startDate);
       if (billingCycle === 'monthly') {
         endDate.setMonth(endDate.getMonth() + 1);
       } else {
@@ -87,8 +102,10 @@ export class SubscriptionService {
         userId: new Types.ObjectId(userId),
         tier,
         status: 'active',
-        startDate: new Date(),
+        startDate,
         endDate,
+        minimumTermMonths,
+        commitmentEndDate,
         autoRenew: true,
         billingCycle,
         amount,
@@ -214,11 +231,20 @@ export class SubscriptionService {
         throw new AppError(404, 'No active subscription found', ['ERR_4010']);
       }
 
+      const now = new Date();
+      const unlockDate = commitmentEndDateFor(subscription);
+      if (now < unlockDate) {
+        throw new AppError(400, `Your minimum commitment ends on ${unlockDate.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}. You can cancel from that date.`, ['ERR_COMMITMENT_LOCKED']);
+      }
+      if (subscription.stripeSubscriptionId) {
+        const { StripeService } = await import('@/core/payments/StripeService');
+        await StripeService.scheduleCancellation(subscription.stripeSubscriptionId);
+      }
       subscription.autoRenew = false;
-      subscription.cancelledAt = new Date();
+      subscription.cancelledAt = now;
       const updated = await subscription.save();
 
-      logger.info('Subscription cancelled (will not renew)', { userId, tier: subscription.tier });
+      logger.info('Subscription cancellation scheduled', { userId, tier: subscription.tier });
       return updated;
     } catch (error) {
       if (error instanceof AppError) throw error;
