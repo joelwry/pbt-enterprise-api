@@ -23,11 +23,8 @@ export interface IResource extends Document {
   fileType: string;
   fileSize: number;
   thumbnailUrl?: string;
-<<<<<<< HEAD
-=======
   thumbnailStorageKey?: string;
   thumbnailStorageProvider?: string;
->>>>>>> main
   tags: string[];
   downloads: number;
   createdBy: Types.ObjectId;
@@ -79,13 +76,9 @@ const resourceSchema = new Schema<IResource>(
       type: Number,
       default: 0,
     },
-<<<<<<< HEAD
-    thumbnailUrl: { type: String, default: '' },
-=======
     thumbnailUrl: { type: String, default: '/resources/default-resource.jpg' },
     thumbnailStorageKey: { type: String, default: '' },
     thumbnailStorageProvider: { type: String, default: '' },
->>>>>>> main
     tags: [
       {
         type: String,

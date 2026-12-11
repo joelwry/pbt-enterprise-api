@@ -59,31 +59,18 @@ export class PricingService {
     const existing = await TierPricing.findOne({ tier, billingCycle, isActive: true });
     if (existing) {
       // Migrate legacy monthly Stripe prices (single £monthly charge) to the
-<<<<<<< HEAD
-      // commitment-block price (e.g. £396 every 4 months for Pathway) without
-      // changing the admin-entered/displayed monthly base amount.
-      if (billingCycle === 'monthly' && StripeService.isConfigured()) {
-        const requiredMonths = tier === 'pathway' ? 4 : tier === 'plus' ? 6 : 12;
-=======
       // commitment-block price (e.g. £594 every 6 months for Pathway) without
       // changing the admin-entered/displayed monthly base amount.
       if (billingCycle === 'monthly' && StripeService.isConfigured()) {
         const requiredMonths = tier === 'pathway' ? 6 : tier === 'plus' ? 6 : 12;
->>>>>>> main
         const valid = await StripeService.isPriceConfiguredForCommitment(existing.stripePriceId, requiredMonths);
         if (!valid) {
           const product = await StripeService.findOrCreateProduct(tier, TIER_LABEL[tier]);
           const replacement = await StripeService.createPrice(product.id, tier, billingCycle, existing.amount, existing.currency);
-<<<<<<< HEAD
-          await StripeService.deactivatePrice(existing.stripePriceId).catch(() => undefined);
-          existing.stripePriceId = replacement.id;
-          await existing.save();
-=======
           const previousPriceId = existing.stripePriceId;
           existing.stripePriceId = replacement.id;
           await existing.save();
           if (previousPriceId) await StripeService.deactivatePrice(previousPriceId).catch(() => undefined);
->>>>>>> main
           logger.info('Migrated Stripe monthly price to upfront minimum-term billing', { tier, months: requiredMonths, priceId: replacement.id });
         }
       }

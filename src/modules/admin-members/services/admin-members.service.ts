@@ -15,15 +15,9 @@ type FrontendTier = 'Pathway' | 'Plus' | 'Mentorship';
 type BackendTier = 'pathway' | 'plus' | 'mentorship';
 
 const CONTRACT_LABEL: Record<FrontendTier, string> = {
-<<<<<<< HEAD
-  Pathway: 'Minimum 4-month contract',
-  Plus: '6-mo contract',
-  Mentorship: '12-mo renewable',
-=======
   Pathway: 'Minimum 6-month contract',
   Plus: 'Minimum 6-month contract',
   Mentorship: 'Minimum 12-month contract',
->>>>>>> main
 };
 
 function toFrontendTier(tier: BackendTier): FrontendTier {
