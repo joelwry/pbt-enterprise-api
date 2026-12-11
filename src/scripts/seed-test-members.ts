@@ -115,7 +115,7 @@ async function main() {
     const endDate = new Date();
     endDate.setDate(endDate.getDate() + daysFromNowToEnd);
     const startDate = new Date(endDate);
-    const contractMonths = tier === 'pathway' ? 4 : tier === 'plus' ? 6 : 12;
+    const contractMonths = tier === 'pathway' ? 6 : tier === 'plus' ? 6 : 12;
     startDate.setMonth(startDate.getMonth() - contractMonths);
 
     await Subscription.create({

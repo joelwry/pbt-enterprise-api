@@ -94,7 +94,7 @@ const subscriptionSchema = new Schema<SubscriptionDocument>(
 );
 
 subscriptionSchema.pre('validate', function (this: SubscriptionDocument) {
-  const months = this.billingCycle === 'annual' ? 12 : this.tier === 'pathway' ? 4 : this.tier === 'plus' ? 6 : 12;
+  const months = this.billingCycle === 'annual' ? 12 : this.tier === 'pathway' ? 6 : this.tier === 'plus' ? 6 : 12;
   if (!this.minimumTermMonths) this.minimumTermMonths = months;
   if (!this.commitmentEndDate && this.startDate) {
     const date = new Date(this.startDate); const day = date.getDate(); date.setDate(1); date.setMonth(date.getMonth() + this.minimumTermMonths);

@@ -32,6 +32,12 @@ export class BillingController {
       throw new ValidationError('Missing Stripe-Signature header');
     }
 
+    if (!Buffer.isBuffer(req.body)) {
+      logger.error('Stripe webhook route did not receive a raw Buffer. Check that express.raw() is registered before express.json() for /api/v1/billing/webhook.');
+      ResponseHandler.badRequest(res, 'Webhook payload must be the unparsed raw request body');
+      return;
+    }
+
     let event;
     try {
       event = StripeService.constructWebhookEvent(req.body as Buffer, signature);
@@ -40,7 +46,7 @@ export class BillingController {
       // surfacing it as a plain 400 (rather than falling through to the
       // generic 500 handler) matches what Stripe's own webhook docs expect
       // and avoids it being retried as if it were a transient failure.
-      logger.warn('Stripe webhook signature verification failed', { error: (error as Error).message });
+      logger.warn('Stripe webhook signature verification failed. For local Stripe CLI forwarding, set STRIPE_WEBHOOK_SECRET to the whsec_ secret printed by the currently running stripe listen process; the Dashboard/Render endpoint secret is different.', { error: (error as Error).message });
       ResponseHandler.badRequest(res, 'Invalid webhook signature');
       return;
     }

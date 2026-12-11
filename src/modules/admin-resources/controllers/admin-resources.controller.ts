@@ -102,6 +102,17 @@ export class AdminResourcesController {
 
     ResponseHandler.ok(res, 'File uploaded', resource);
   }
+
+  async uploadThumbnail(req: Request, res: Response): Promise<void> {
+    const file = (req as any).file as Express.Multer.File | undefined;
+    if (!file) throw new AppError(400, 'No image provided');
+    const resource = await adminResourcesService.uploadThumbnail(req.params.resourceId, {
+      buffer: file.buffer,
+      originalName: file.originalname,
+      mimeType: file.mimetype,
+    });
+    ResponseHandler.ok(res, 'Resource thumbnail uploaded', resource);
+  }
 }
 
 export const adminResourcesController = new AdminResourcesController();

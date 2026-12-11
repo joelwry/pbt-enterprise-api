@@ -14,7 +14,7 @@ The invoice events persist invoice number, paid/failed status, amount, dates, ho
 
 ## Minimum commitment
 
-New monthly commitments: Pathway 4 months, Plus 6 months, Mentorship/Masterplan 12 months. All annual plans: 12 months. The backend persists the minimum number of months and commitment end date and rejects member cancellation before the unlock date. The client has only confirmed the Pathway four-month clarification for this change; existing Plus/Masterplan rules are retained until further client clarification. When a member completes a replacement checkout, the previous Stripe subscription is ended immediately with prorations so two recurring subscriptions are not left billing in parallel. Stripe applies the unused-time credit according to its proration rules.
+New monthly commitments: Pathway 6 months, Plus 6 months, Mentorship/Masterplan 12 months. All annual plans: 12 months. The backend persists the minimum number of months and commitment end date and rejects member cancellation before the unlock date. The client has now confirmed Pathway six months; Plus remains six months and Masterplan/Mentorship remains twelve months. When a member completes a replacement checkout, the previous Stripe subscription is ended immediately with prorations so two recurring subscriptions are not left billing in parallel. Stripe applies the unused-time credit according to its proration rules.
 
 ## Storage provider selection
 

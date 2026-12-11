@@ -4,8 +4,8 @@ Applied to the latest rectified PBT backend and frontend source ZIPs, using the 
 
 ## Subscription and Stripe
 
-- Pathway monthly minimum is 4 months. Existing confirmed Plus (6 months) and Masterplan/Mentorship (12 months) monthly minimums remain; all annual plans are 12 months.
-- Monthly-labelled Stripe Prices collect the full minimum commitment upfront and recur at the corresponding month interval: Pathway £396 per 4 months, Plus £1,494 per 6 months, Masterplan £5,388 per 12 months (pre-VAT, at defaults). Annual upfront prices remain £990, £2,490 and £4,490 (pre-VAT).
+- Pathway monthly minimum is 6 months. Existing confirmed Plus (6 months) and Masterplan/Mentorship (12 months) monthly minimums remain; all annual plans are 12 months.
+- Monthly-labelled Stripe Prices collect the full minimum commitment upfront and recur at the corresponding month interval: Pathway £594 per 6 months, Plus £1,494 per 6 months, Masterplan £5,388 per 12 months (pre-VAT, at defaults). Annual upfront prices remain £990, £2,490 and £4,490 (pre-VAT).
 - Stripe Price metadata carries the contract term; Checkout metadata carries `minimumTermMonths` and `commitmentEndDate`; webhook persists the commitment date and normalized monthly catalogue rate.
 - Existing active monthly Stripe prices are migrated to the contract-block cadence for future checkouts; existing subscribers' immutable prices are not silently altered.
 - Billing webhook supports `invoice.paid`/`invoice.payment_succeeded`, `invoice.payment_failed`, and `invoice.payment_action_required` in addition to Checkout and subscription update/delete events. Invoice records reconcile recurring renewals; failed/action-required payment triggers a best-effort email.
@@ -15,7 +15,7 @@ Applied to the latest rectified PBT backend and frontend source ZIPs, using the 
 ## Frontend corrections
 
 - Join, renewal and subscription tier-switch views show the upfront commitment amount as well as the monthly catalogue base rate and require commitment acknowledgement.
-- Pathway contract label is updated to 4 months.
+- Pathway contract label is updated to 6 months.
 - Seed test-member amounts are corrected to £99/£249/£449 monthly base rates; rerunning the script resets only fixed `@pbt.test` QA accounts, their subscription/invoice/referral rows, and recreates them with current term fields.
 - `npm run type-check` is now present in the frontend package scripts.
 - Fixed duplicate `videoLink`, invalid Button variant, JSX apostrophe lint, dashboard greeting state/effect lint, and renewal tier-state effect lint.

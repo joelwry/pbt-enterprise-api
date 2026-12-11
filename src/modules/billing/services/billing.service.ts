@@ -20,7 +20,7 @@ function toBackendTier(tier: FrontendTier): BillingTier {
 
 function minimumTermFor(tier: BillingTier, cycle: BillingCycle): number {
   if (cycle === 'annual') return 12;
-  return tier === 'pathway' ? 4 : tier === 'plus' ? 6 : 12;
+  return tier === 'pathway' ? 6 : tier === 'plus' ? 6 : 12;
 }
 function addMonths(date: Date, months: number): Date {
   const result = new Date(date);
@@ -80,7 +80,7 @@ export class BillingService {
     }
 
     const backendTier = toBackendTier(input.tier);
-    const { stripePriceId } = await pricingService.getEffectivePrice(backendTier, input.billingCycle);
+    const { stripePriceId } = await pricingService.getCheckoutPrice(backendTier, input.billingCycle);
 
     const session = await StripeService.createCheckoutSession({
       priceId: stripePriceId,
@@ -109,7 +109,7 @@ export class BillingService {
     if (!user) throw new NotFoundError('Member not found');
 
     const backendTier = toBackendTier(input.tier);
-    const { stripePriceId } = await pricingService.getEffectivePrice(backendTier, input.billingCycle);
+    const { stripePriceId } = await pricingService.getCheckoutPrice(backendTier, input.billingCycle);
 
     if (!user.stripeCustomerId) {
       const customer = await StripeService.createCustomer(userId, user.email, user.fullName);
@@ -190,15 +190,15 @@ export class BillingService {
     const checkoutAmount = session.amount_total != null
       ? session.amount_total / 100
       : (effectivePrice!.amount * (billingCycle === 'monthly' ? committedMonths : 1));
-    // Monthly contracts are collected as a single upfront commitment block (e.g. £99 x 4).
+    // Monthly contracts are collected as a single upfront commitment block (e.g. £99 x 6).
     // Store the normalized monthly catalogue rate locally; Stripe invoice history stores actual charges.
     const amountBeforeTax = session.amount_subtotal != null ? session.amount_subtotal / 100 : checkoutAmount;
     const amount = billingCycle === 'monthly' ? amountBeforeTax / committedMonths : amountBeforeTax;
     const subscriptionStartDate = new Date();
-    const metadataCommitmentDate = metadata.commitmentEndDate ? new Date(metadata.commitmentEndDate) : null;
-    const actualCommitmentEndDate = metadataCommitmentDate && Number.isFinite(metadataCommitmentDate.getTime())
-      ? metadataCommitmentDate
-      : addMonths(subscriptionStartDate, committedMonths);
+    // The Checkout Session can remain open for hours or days. Calculate the
+    // legal commitment from the actual successful-payment/webhook start date,
+    // not the earlier time the visitor first opened Checkout.
+    const actualCommitmentEndDate = addMonths(subscriptionStartDate, committedMonths);
 
     if (metadata.intent === 'signup') {
       let user = await User.findOne({ email: metadata.email });

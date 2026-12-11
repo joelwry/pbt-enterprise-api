@@ -108,6 +108,9 @@ export function createApp(): Application {
   // ==================== HEALTH CHECK ROUTES ====================
   app.use(healthRoutes);
 
+  // Fixed resource-card artwork is served by Next.js from frontend/public/resources.
+  // Dynamic thumbnails are served from the configured upload provider.
+
   // ==================== LOCAL UPLOADS (dev/test storage only) ====================
   // Keep non-resource uploads (e.g. public lesson imagery) cross-origin embeddable.
   // Resource files are denied below and delivered only after authenticated entitlement checks.
