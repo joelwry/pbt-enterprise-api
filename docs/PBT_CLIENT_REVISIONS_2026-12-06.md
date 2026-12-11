@@ -4,7 +4,7 @@ This package is based on the latest frontend and backend archives supplied for t
 
 ## Subscription and pricing
 
-- Pathway monthly: minimum 4-month commitment.
+- Pathway monthly: minimum 6-month commitment.
 - Plus monthly: existing 6-month minimum retained pending further client clarification.
 - Mentorship/Masterplan monthly: existing 12-month commitment retained pending further client clarification.
 - All annual plans: 12-month commitment and an annual recurring Stripe Price (one annual payment per billing period).

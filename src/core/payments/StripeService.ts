@@ -50,13 +50,21 @@ export class StripeService {
    * deactivating whatever Price it's superseding via deactivatePrice().
    */
   static async createPrice(productId: string, tier: BillingTier, billingCycle: BillingCycle, amountMajorUnits: number, currency = 'gbp'): Promise<Stripe.Price> {
+<<<<<<< HEAD
     const commitmentMonths = billingCycle === 'monthly' ? (tier === 'pathway' ? 4 : tier === 'plus' ? 6 : 12) : 12;
+=======
+    const commitmentMonths = billingCycle === 'monthly' ? (tier === 'pathway' ? 6 : tier === 'plus' ? 6 : 12) : 12;
+>>>>>>> main
     const stripeChargeAmount = billingCycle === 'monthly' ? amountMajorUnits * commitmentMonths : amountMajorUnits;
     const price = await this.getClient().prices.create({
       product: productId,
       currency,
       // Monthly-labelled plans collect the complete minimum commitment upfront,
+<<<<<<< HEAD
       // then renew every commitment block (4/6/12 months) rather than leaving
+=======
+      // then renew every commitment block (6/6/12 months) rather than leaving
+>>>>>>> main
       // the next monthly payment optional and allowing members to evade the term.
       unit_amount: Math.round(stripeChargeAmount * 100),
       recurring: { interval: billingCycle === 'monthly' ? 'month' : 'year', ...(billingCycle === 'monthly' ? { interval_count: commitmentMonths } : {}) },

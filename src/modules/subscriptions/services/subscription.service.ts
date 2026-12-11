@@ -14,7 +14,11 @@ import { Types } from 'mongoose';
  */
 export function minimumTermMonthsFor(tier: SubscriptionDocument['tier'], cycle: SubscriptionDocument['billingCycle']): number {
   if (cycle === 'annual') return 12;
+<<<<<<< HEAD
   return tier === 'pathway' ? 4 : tier === 'plus' ? 6 : 12;
+=======
+  return tier === 'pathway' ? 6 : tier === 'plus' ? 6 : 12;
+>>>>>>> main
 }
 
 export function commitmentEndDateFor(sub: SubscriptionDocument): Date {
@@ -88,7 +92,11 @@ export class SubscriptionService {
       );
 
       const startDate = new Date();
+<<<<<<< HEAD
       const minimumTermMonths = billingCycle === 'annual' ? 12 : tier === 'pathway' ? 4 : tier === 'plus' ? 6 : 12;
+=======
+      const minimumTermMonths = billingCycle === 'annual' ? 12 : tier === 'pathway' ? 6 : tier === 'plus' ? 6 : 12;
+>>>>>>> main
       const commitmentEndDate = new Date(startDate);
       const commitmentDay = commitmentEndDate.getDate(); commitmentEndDate.setDate(1); commitmentEndDate.setMonth(commitmentEndDate.getMonth() + minimumTermMonths); commitmentEndDate.setDate(Math.min(commitmentDay, new Date(commitmentEndDate.getFullYear(), commitmentEndDate.getMonth() + 1, 0).getDate()));
       const endDate = new Date(startDate);

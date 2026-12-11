@@ -59,17 +59,31 @@ export class PricingService {
     const existing = await TierPricing.findOne({ tier, billingCycle, isActive: true });
     if (existing) {
       // Migrate legacy monthly Stripe prices (single £monthly charge) to the
+<<<<<<< HEAD
       // commitment-block price (e.g. £396 every 4 months for Pathway) without
       // changing the admin-entered/displayed monthly base amount.
       if (billingCycle === 'monthly' && StripeService.isConfigured()) {
         const requiredMonths = tier === 'pathway' ? 4 : tier === 'plus' ? 6 : 12;
+=======
+      // commitment-block price (e.g. £594 every 6 months for Pathway) without
+      // changing the admin-entered/displayed monthly base amount.
+      if (billingCycle === 'monthly' && StripeService.isConfigured()) {
+        const requiredMonths = tier === 'pathway' ? 6 : tier === 'plus' ? 6 : 12;
+>>>>>>> main
         const valid = await StripeService.isPriceConfiguredForCommitment(existing.stripePriceId, requiredMonths);
         if (!valid) {
           const product = await StripeService.findOrCreateProduct(tier, TIER_LABEL[tier]);
           const replacement = await StripeService.createPrice(product.id, tier, billingCycle, existing.amount, existing.currency);
+<<<<<<< HEAD
           await StripeService.deactivatePrice(existing.stripePriceId).catch(() => undefined);
           existing.stripePriceId = replacement.id;
           await existing.save();
+=======
+          const previousPriceId = existing.stripePriceId;
+          existing.stripePriceId = replacement.id;
+          await existing.save();
+          if (previousPriceId) await StripeService.deactivatePrice(previousPriceId).catch(() => undefined);
+>>>>>>> main
           logger.info('Migrated Stripe monthly price to upfront minimum-term billing', { tier, months: requiredMonths, priceId: replacement.id });
         }
       }
@@ -103,6 +117,20 @@ export class PricingService {
   }
 
   async getEffectivePrice(tier: BillingTier, billingCycle: BillingCycle): Promise<EffectivePrice> {
+    // Read-only pricing is DB-first and must not contact Stripe. This keeps
+    // /join, /my-subscription, admin pricing and dashboard analytics usable
+    // while the developer is offline.
+    const doc = await TierPricing.findOne({ tier, billingCycle, isActive: true }).lean();
+    if (doc) return {
+      tier: doc.tier, billingCycle: doc.billingCycle, amount: doc.amount,
+      currency: doc.currency || 'GBP', stripePriceId: doc.stripePriceId || '', isDefault: doc.isDefault,
+    };
+    return { tier, billingCycle, amount: defaultAmountFor(tier, billingCycle), currency: 'GBP', stripePriceId: '', isDefault: true };
+  }
+
+  /** Checkout is the only read path that ensures the current Stripe Price
+   * exists and matches the commitment-block billing interval. */
+  async getCheckoutPrice(tier: BillingTier, billingCycle: BillingCycle): Promise<EffectivePrice> {
     const doc = await this.ensureSeeded(tier, billingCycle);
     return toEffectivePrice(doc);
   }
@@ -134,10 +162,6 @@ export class PricingService {
     const product = await StripeService.findOrCreateProduct(tier, TIER_LABEL[tier]);
     const price = await StripeService.createPrice(product.id, tier, billingCycle, amount);
 
-    await StripeService.deactivatePrice(current.stripePriceId);
-    current.isActive = false;
-    await current.save();
-
     const created = await TierPricing.create({
       tier,
       billingCycle,
@@ -148,6 +172,9 @@ export class PricingService {
       isDefault: amount === defaultAmountFor(tier, billingCycle),
       updatedBy: new Types.ObjectId(adminUserId),
     });
+    current.isActive = false;
+    await current.save();
+    if (current.stripePriceId) await StripeService.deactivatePrice(current.stripePriceId).catch((error) => logger.warn('Could not archive superseded Stripe Price after DB update', { tier, priceId: current.stripePriceId, error: (error as Error).message }));
     logger.info('Admin pricing override applied', { tier, billingCycle, amount, adminUserId });
     return toEffectivePrice(created);
   }

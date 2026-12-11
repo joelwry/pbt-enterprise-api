@@ -40,7 +40,11 @@ function toAdminResource(resource: IResource) {
     fileSource: resource.fileSource,
     storageProvider: resource.storageProvider,
     fileSize: resource.fileSize,
+<<<<<<< HEAD
     thumbnailUrl: resource.thumbnailUrl || '',
+=======
+    thumbnailUrl: resource.thumbnailUrl || '/resources/default-resource.jpg',
+>>>>>>> main
   };
 }
 
@@ -108,6 +112,13 @@ export class AdminResourcesService {
 
   async createResource(userId: string, input: AdminResourceInput) {
     let fileFields: { fileUrl?: string; fileSource?: 'upload' | 'external'; storageProvider?: string; storageKey?: string } = {};
+<<<<<<< HEAD
+=======
+    const thumbnailInput = input.thumbnailUrl?.trim();
+    if (thumbnailInput && !(/^https?:\/\//i.test(thumbnailInput) || /^\/resources\/[a-z0-9._-]+$/i.test(thumbnailInput))) {
+      throw new AppError(400, 'Thumbnail must be an HTTPS image URL or a known PBT resource artwork path');
+    }
+>>>>>>> main
     const pastedUrl = input.fileUrl?.trim();
     if (pastedUrl) {
       if (!/^https?:\/\//i.test(pastedUrl)) throw new AppError(400, 'Resource URL must start with http:// or https://');
@@ -130,7 +141,11 @@ export class AdminResourcesService {
       requiredTier: input.requiredTier,
       fileType: input.fileType,
       metaLabel: input.metaLabel ?? '',
+<<<<<<< HEAD
       thumbnailUrl: input.thumbnailUrl?.trim() || '',
+=======
+      thumbnailUrl: thumbnailInput || '/resources/default-resource.jpg',
+>>>>>>> main
       ...fileFields,
       isDraft: input.isDraft,
       createdBy: userId,
@@ -140,6 +155,12 @@ export class AdminResourcesService {
   }
 
   async updateResource(resourceId: string, input: Partial<AdminResourceInput> & { fileUrl?: string; fileSize?: number; fileSource?: 'upload' | 'external' }) {
+<<<<<<< HEAD
+=======
+    const existingResource = await Resource.findById(resourceId);
+    if (!existingResource) throw new NotFoundError('Resource not found');
+    const previousThumbnailKey = input.thumbnailUrl !== undefined ? existingResource.thumbnailStorageKey : '';
+>>>>>>> main
     const update: Record<string, unknown> = {};
     if (input.title !== undefined) update.title = input.title;
     if (input.description !== undefined) update.description = input.description;
@@ -149,8 +170,17 @@ export class AdminResourcesService {
     if (input.metaLabel !== undefined) update.metaLabel = input.metaLabel;
     if (input.thumbnailUrl !== undefined) {
       const value = input.thumbnailUrl.trim();
+<<<<<<< HEAD
       if (value && !/^https?:\/\//i.test(value)) throw new AppError(400, 'Thumbnail URL must start with http:// or https://');
       update.thumbnailUrl = value;
+=======
+      if (value && !(/^https?:\/\//i.test(value) || /^\/resources\/[a-z0-9._-]+$/i.test(value))) throw new AppError(400, 'Thumbnail must be an HTTPS image URL or a known PBT resource artwork path');
+      if (value !== (existingResource.thumbnailUrl || '')) {
+        update.thumbnailUrl = value || '/resources/default-resource.jpg';
+        update.thumbnailStorageKey = '';
+        update.thumbnailStorageProvider = '';
+      }
+>>>>>>> main
     }
     if (input.isDraft !== undefined) update.isDraft = input.isDraft;
     if (input.fileUrl !== undefined) {
@@ -174,6 +204,9 @@ export class AdminResourcesService {
 
     const resource = await Resource.findByIdAndUpdate(resourceId, update, { new: true });
     if (!resource) throw new NotFoundError('Resource not found');
+    if (previousThumbnailKey) {
+      await storageProvider.delete(previousThumbnailKey).catch((error) => logger.warn('Resource thumbnail cleanup failed', { resourceId, error }));
+    }
     return toAdminResource(resource);
   }
 
@@ -207,6 +240,41 @@ export class AdminResourcesService {
     await resource.save();
 
     logger.info('Resource file uploaded', { resourceId, url: resource.fileUrl });
+<<<<<<< HEAD
+=======
+    return toAdminResource(resource);
+  }
+
+  async uploadThumbnail(resourceId: string, file: UploadedFile) {
+    const resource = await Resource.findById(resourceId);
+    if (!resource) throw new NotFoundError('Resource not found');
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.mimeType)) {
+      throw new AppError(400, 'Thumbnail must be a JPG, PNG or WebP image');
+    }
+
+    const previousKey = resource.thumbnailStorageKey;
+    const uploaded = await storageProvider.upload(file, `resource-thumbnails/${resourceId}`);
+    const selectedProvider = (process.env.STORAGE_PROVIDER || 'local').toLowerCase();
+    let publicUrl = uploaded.url;
+    if (selectedProvider === 'bunny') {
+      const cdnHost = (process.env.BUNNY_CDN_HOSTNAME || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
+      if (!cdnHost) {
+        await storageProvider.delete(uploaded.storageKey).catch(() => undefined);
+        throw new AppError(500, 'Set BUNNY_CDN_HOSTNAME to publish resource thumbnail images');
+      }
+      publicUrl = `https://${cdnHost}/${uploaded.storageKey.split('/').map(encodeURIComponent).join('/')}`;
+    }
+
+    resource.thumbnailUrl = publicUrl;
+    resource.thumbnailStorageKey = uploaded.storageKey;
+    resource.thumbnailStorageProvider = selectedProvider;
+    await resource.save();
+
+    if (previousKey && previousKey !== uploaded.storageKey) {
+      await storageProvider.delete(previousKey).catch((error) => logger.warn('Previous resource thumbnail cleanup failed', { resourceId, error }));
+    }
+    logger.info('Resource thumbnail uploaded', { resourceId, provider: selectedProvider });
+>>>>>>> main
     return toAdminResource(resource);
   }
 }

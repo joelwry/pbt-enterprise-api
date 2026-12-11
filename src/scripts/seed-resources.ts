@@ -14,6 +14,13 @@ import { connectDB, disconnectDB } from '@/database/connection';
 import { Resource, ResourceTier, ResourceType } from '@/modules/resources/schemas/Resource.schema';
 import { User } from '@/modules/users/schemas/User.schema';
 
+// Fixed launch artwork is served directly by Next.js from public/resources.
+// Dynamic administrator-uploaded images use the configured storage provider and
+// are saved as absolute Bunny CDN (or local API) URLs in thumbnailUrl.
+const RESOURCE_ASSETS_BASE_PATH = '/resources';
+const DEFAULT_RESOURCE_THUMBNAIL = `${RESOURCE_ASSETS_BASE_PATH}/default-resource.jpg`;
+const resourceAssetUrl = (filename: string) => `${RESOURCE_ASSETS_BASE_PATH}/${filename}`;
+
 type CanonicalFileType = 'XLSX' | 'PDF' | 'MP4' | 'DOCX' | 'ZIP';
 
 interface ResourceSeedEntry {
@@ -23,6 +30,7 @@ interface ResourceSeedEntry {
   requiredTier: ResourceTier;
   fileType: CanonicalFileType;
   metaLabel: string;
+  thumbnailUrl?: string;
   fileUrl: string;
   folderPath: string;
   tags: string[];
@@ -42,6 +50,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'PDF',
     metaLabel: 'PDF Checklist',
     fileUrl: 'https://drive.google.com/file/d/1YZ_QWfpj0olYnPbTyOdXutj46Z8UztXv/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('checklist-property-investment-due-diligence.jpg'),
     folderPath: 'Resource Centre (Root)',
     tags: ['due-diligence', 'checklist', 'acquisition', 'compliance', 'root'],
     isDraft: false,
@@ -55,6 +64,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'PDF',
     metaLabel: 'PDF Toolkit',
     fileUrl: 'https://drive.google.com/file/d/1hLJBw8YoxeiCuhRokoq7og1LByL7x7oH/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('useful-tools-for-property-investors.jpg'),
     folderPath: 'Resource Centre (Root)',
     tags: ['tools', 'toolkit', 'research', 'sourcing', 'root'],
     isDraft: false,
@@ -68,6 +78,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'PDF',
     metaLabel: 'PDF Guide',
     fileUrl: 'https://drive.google.com/file/d/199ANRxIfpLJSmWckseloP6vUaJx1qdVk/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('analysis-summary-btl-vs-brrr.jpg'),
     folderPath: 'Resource Centre (Root)',
     tags: ['btl', 'brrr', 'strategy-comparison', 'buy-to-let', 'root'],
     isDraft: false,
@@ -81,6 +92,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'PDF',
     metaLabel: 'Worked Numbers (PDF)',
     fileUrl: 'https://drive.google.com/file/d/1w56dTNVLBZA5eve2mbJ78qN-PX7oz1w_/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('analysing-the-numbers-btl-vs-brrr.jpg'),
     folderPath: 'Resource Centre (Root)',
     tags: ['btl', 'brrr', 'deal-analysis', 'cash-flow', 'numbers', 'root'],
     isDraft: false,
@@ -94,6 +106,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'PDF',
     metaLabel: 'PDF Worked Examples',
     fileUrl: 'https://drive.google.com/file/d/1zACN9Ebe7tMI5bibINQuX8nKDC8d0zQI/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('btl-examples-property-purchase-costs.jpg'),
     folderPath: 'Resource Centre (Root)',
     tags: ['btl', 'buy-to-let', 'purchase-costs', 'sdlt', 'acquisition', 'root'],
     isDraft: false,
@@ -107,6 +120,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'PDF',
     metaLabel: 'Calculation Sheet (PDF)',
     fileUrl: 'https://drive.google.com/file/d/11RtSYDM8wMjCv7--dU1Q7lBBxQ9F15mX/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('calculator-cash-flow-after-refinance.jpg'),
     folderPath: 'Resource Centre (Root)',
     tags: ['brrr', 'refinance', 'cash-flow', 'calculator', 'yield', 'root'],
     isDraft: false,
@@ -120,6 +134,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'MP4',
     metaLabel: 'MP4 Video Training',
     fileUrl: 'https://drive.google.com/file/d/1WJixA6-FhByshVEDdcSq1p4azpbOGo51/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('key-property-strategies-2025.jpg'),
     folderPath: 'Resource Centre (Root)',
     tags: ['strategies', '2025', 'btl', 'brrr', 'hmo', 'serviced-accommodation', 'video', 'root'],
     isDraft: false,
@@ -133,6 +148,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'PDF',
     metaLabel: 'PDF Regulatory Guide',
     fileUrl: 'https://drive.google.com/file/d/1PWWsqso--sPfodO5iA83yNyC4w6PriVs/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('serviced-accommodation-90-day-rule.jpg'),
     folderPath: 'Resource Centre (Root)',
     tags: ['serviced-accommodation', '90-day-rule', 'regulation', 'london', 'compliance', 'root'],
     isDraft: false,
@@ -146,6 +162,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'PDF',
     metaLabel: 'PDF Action Workbook',
     fileUrl: 'https://drive.google.com/file/d/1t0OVDsHvD8Ot4w2ftxlL0zy8n5WdnP4G/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('serviced-accommodation-90-day-blueprint-workbook.jpg'),
     folderPath: 'Resource Centre (Root)',
     tags: ['serviced-accommodation', 'corporate-let', '90-day-blueprint', 'workbook', 'root'],
     isDraft: false,
@@ -159,6 +176,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'MP4',
     metaLabel: 'MP4 Video Guide',
     fileUrl: 'https://drive.google.com/file/d/1GFQ0SZ2Q1UHb01bW4zNFPSVv8w5Yc0HT/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('valuation-pack-and-what-it-entails.jpg'),
     folderPath: 'Resource Centre (Root)',
     tags: ['valuation-pack', 'rics', 'remortgage', 'brrr', 'refinance', 'video', 'root'],
     isDraft: false,
@@ -176,6 +194,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'XLSX',
     metaLabel: 'Interactive HTML Calculator',
     fileUrl: 'https://drive.google.com/file/d/1nSv6hStJ66cDqh9EaTuFs2B8_6aGX74x/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('brrr-property-calculator-interactive.jpg'),
     folderPath: 'Resource Centre → BRRR Calculator',
     tags: ['brrr', 'calculator', 'interactive', 'gdv', 'roi', 'brrr-calculator'],
     isDraft: false,
@@ -189,6 +208,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'PDF',
     metaLabel: '10-Point Framework (PDF)',
     fileUrl: 'https://drive.google.com/file/d/18HVR95k-ks5l9QfslnyBCzkhktsMTP5e/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('calculator-10-point-brrr-calculation-pdf.jpg'),
     folderPath: 'Resource Centre → BRRR Calculator',
     tags: ['brrr', '10-point-calculation', 'underwriting', 'worksheet', 'brrr-calculator'],
     isDraft: false,
@@ -202,6 +222,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'DOCX',
     metaLabel: 'Editable Google Doc',
     fileUrl: 'https://docs.google.com/document/d/1H23PzZH_S8ueHEk6RNaTxDpvHz8gwFx_qTpuM0k0PGM/edit?usp=drivesdk&ouid=112922970613792374167',
+    thumbnailUrl: resourceAssetUrl('calculator-10-point-brrr-calculation-doc.jpg'),
     folderPath: 'Resource Centre → BRRR Calculator',
     tags: ['brrr', '10-point-calculation', 'template', 'google-doc', 'brrr-calculator'],
     isDraft: false,
@@ -219,6 +240,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'MP4',
     metaLabel: 'MP4 Video Masterclass',
     fileUrl: 'https://drive.google.com/file/d/1KycXPBuFgpPV6G3pJyxnBtFklWqr063n/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('buying-property-via-auction-video.jpg'),
     folderPath: 'Resource Centre → Buying Property Via Auction',
     tags: ['auction', 'buying-via-auction', 'legal-pack', 'bridging-finance', 'video'],
     isDraft: false,
@@ -232,6 +254,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'MP4',
     metaLabel: 'M4A Audio Recording',
     fileUrl: 'https://drive.google.com/file/d/1y1uLxg-djzQb8ERG30OqMy8cOwgeYtQn/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('buying-property-via-auction-audio.jpg'),
     folderPath: 'Resource Centre → Buying Property Via Auction',
     tags: ['auction', 'buying-via-auction', 'audio', 'm4a'],
     isDraft: false,
@@ -249,6 +272,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'DOCX',
     metaLabel: 'Editable DOCX Template',
     fileUrl: 'https://drive.google.com/file/d/1kdI3pZqGeKfza4IaYE1u0DYncAJhpBYL/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('how-to-fix-credit-report-error-template.jpg'),
     folderPath: 'Resource Centre → Credit Score - How to fix errors',
     tags: ['credit-score', 'credit-report', 'dispute-template', 'mortgage-readiness', 'docx'],
     isDraft: false,
@@ -262,6 +286,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'PDF',
     metaLabel: 'PDF Reference Guide',
     fileUrl: 'https://drive.google.com/file/d/1q7D2kLVTjsJ8OSKDJSSnSd7y6wzegnQY/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('how-to-fix-credit-report-error-guide.jpg'),
     folderPath: 'Resource Centre → Credit Score - How to fix errors',
     tags: ['credit-score', 'credit-report', 'mortgage-readiness', 'guide', 'pdf'],
     isDraft: false,
@@ -279,6 +304,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'DOCX',
     metaLabel: 'Editable DOCX Checklist',
     fileUrl: 'https://drive.google.com/file/d/1cK1yElFKo5sjU2dHV7fgP7zPHAuQU8X6/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('power-team-checklist-editable.jpg'),
     folderPath: 'Resource Centre → Power Team Checklist',
     tags: ['power-team', 'checklist', 'vetting', 'solicitor', 'mortgage-broker', 'docx'],
     isDraft: false,
@@ -292,6 +318,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'PDF',
     metaLabel: 'PDF Checklist',
     fileUrl: 'https://drive.google.com/file/d/1cvxCCZaUvWeWCCEWw3vTZH_iFjZfUxB-/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('power-team-checklist-pdf.jpg'),
     folderPath: 'Resource Centre → Power Team Checklist',
     tags: ['power-team', 'checklist', 'vetting', 'team-building', 'pdf'],
     isDraft: false,
@@ -305,6 +332,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'PDF',
     metaLabel: 'PNG Infographic Diagram',
     fileUrl: 'https://drive.google.com/file/d/1nMeb3hPFZwaqeK3HOMFi-w9sS8WiQjQj/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('deal-analysis-formula-visual.jpg'),
     folderPath: 'Resource Centre → Power Team Checklist',
     tags: ['deal-analysis', 'formula', 'infographic', 'png', 'underwriting'],
     isDraft: false,
@@ -322,6 +350,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'DOCX',
     metaLabel: 'Editable DOCX Guide',
     fileUrl: 'https://drive.google.com/file/d/1XBi-d4BfnGl-floSVEvr7piA8NLHatog/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('stamp-duty-land-tax-sdlt-editable.jpg'),
     folderPath: 'Resource Centre → Stamp Duty Land Tax (SDLT)',
     tags: ['sdlt', 'stamp-duty', 'tax', 'acquisition-costs', 'spv', 'docx'],
     isDraft: false,
@@ -335,6 +364,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'PDF',
     metaLabel: 'PDF Tax Guide',
     fileUrl: 'https://drive.google.com/file/d/1zLbKZiCyC0BRXg6bxPlvpyNyr1fduGum/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('stamp-duty-land-tax-sdlt-guide.jpg'),
     folderPath: 'Resource Centre → Stamp Duty Land Tax (SDLT)',
     tags: ['sdlt', 'stamp-duty', 'tax', 'uk-property-tax', 'pdf'],
     isDraft: false,
@@ -352,6 +382,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'DOCX',
     metaLabel: 'Editable DOCX Briefing',
     fileUrl: 'https://drive.google.com/file/d/1Hd_PNvl0v8gBZsFdvzL9Qdzp-b7CEjRs/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('renters-rights-act-2025-editable.jpg'),
     folderPath: 'Resource Centre → The Renters Right Act 2025',
     tags: ['renters-rights-act-2025', 'legislation', 'compliance', 'section-21', 'landlord-law', 'docx'],
     isDraft: false,
@@ -365,6 +396,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'PDF',
     metaLabel: 'PDF Legislation Guide',
     fileUrl: 'https://drive.google.com/file/d/1c7yXsDXnwEOn3o6VpQjd3KqT9zpi3lOx/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('renters-rights-act-2025-guide.jpg'),
     folderPath: 'Resource Centre → The Renters Right Act 2025',
     tags: ['renters-rights-act-2025', 'legislation', 'compliance', 'landlord-law', 'pdf'],
     isDraft: false,
@@ -382,6 +414,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'MP4',
     metaLabel: 'MP4 Video Session (Kenya)',
     fileUrl: 'https://drive.google.com/file/d/1SlYs6hiBaHWayRCedA3mqodpYGrZ7Gaa/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('property-investing-development-nairobi-kenya.jpg'),
     folderPath: 'Resource Centre → Africa - Property Development and Investment → Kenya',
     tags: ['africa', 'kenya', 'nairobi', 'property-development', 'diaspora-investing', 'video'],
     isDraft: false,
@@ -395,6 +428,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'MP4',
     metaLabel: 'MP4 Video Session (Nigeria)',
     fileUrl: 'https://drive.google.com/file/d/1ySceFR7QgW6lv1S0rQEwjFwA2V32gGgG/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('property-development-investment-nigeria-video.jpg'),
     folderPath: 'Resource Centre → Africa - Property Development and Investment → Nigeria',
     tags: ['africa', 'nigeria', 'property-development', 'land-title', 'diaspora-investing', 'video'],
     isDraft: false,
@@ -408,6 +442,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'MP4',
     metaLabel: 'M4A Audio Recording (Nigeria)',
     fileUrl: 'https://drive.google.com/file/d/1Kbjfa--lWUhakAE5KqmeW3X1x_e_huhc/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('property-development-investment-nigeria-audio.jpg'),
     folderPath: 'Resource Centre → Africa - Property Development and Investment → Nigeria',
     tags: ['africa', 'nigeria', 'property-development', 'audio', 'm4a'],
     isDraft: false,
@@ -425,6 +460,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'ZIP',
     metaLabel: 'iMovie Archive (.iMovieMobile)',
     fileUrl: 'https://drive.google.com/file/d/1jFGtGbi5VTl3lUgZfdiU4fGIYbUbIWI5/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('brrr-overview-6-steps-imovie-project.jpg'),
     folderPath: 'Resource Centre (Root)',
     tags: ['brrr', '6-steps', 'imovie-archive', 'raw-asset', 'root'],
     isDraft: true,
@@ -438,6 +474,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'ZIP',
     metaLabel: 'iMovie Archive (.iMovieMobile)',
     fileUrl: 'https://drive.google.com/file/d/1KRi6XVZQ02G5-3yZcWF0WROBR1WSOvRI/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('co-living-business-booming-imovie-project.jpg'),
     folderPath: 'Resource Centre (Root)',
     tags: ['co-living', 'hmo', 'imovie-archive', 'raw-asset', 'root'],
     isDraft: true,
@@ -451,6 +488,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'ZIP',
     metaLabel: 'iMovie Archive (.iMovieMobile)',
     fileUrl: 'https://drive.google.com/file/d/1ZFWkWid4k_owp1Mompv6eXd9e78GNvKz/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('how-to-buy-property-overview-imovie-project.jpg'),
     folderPath: 'Resource Centre (Root)',
     tags: ['buying-process', 'overview', 'imovie-archive', 'raw-asset', 'root'],
     isDraft: true,
@@ -464,6 +502,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'DOCX',
     metaLabel: 'Recording Metadata (.conf)',
     fileUrl: 'https://drive.google.com/file/d/1mEvzrPmnArx3Ja9haUj-Ae2VbYP6EXz-/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('buying-property-via-auction-recording-config.jpg'),
     folderPath: 'Resource Centre → Buying Property Via Auction',
     tags: ['auction', 'recording-config', 'raw-asset'],
     isDraft: true,
@@ -477,6 +516,7 @@ const RESOURCE_CENTRE_ITEMS: ResourceSeedEntry[] = [
     fileType: 'DOCX',
     metaLabel: 'Recording Metadata (.conf)',
     fileUrl: 'https://drive.google.com/file/d/1D7YvQGCCT6dVk7Le68lw5XZAIOxlsh9A/view?usp=drivesdk',
+    thumbnailUrl: resourceAssetUrl('nigeria-property-development-recording-config.jpg'),
     folderPath: 'Resource Centre → Africa - Property Development and Investment → Nigeria',
     tags: ['africa', 'nigeria', 'recording-config', 'raw-asset'],
     isDraft: true,
@@ -538,6 +578,8 @@ async function main() {
     const draftCount = RESOURCE_CENTRE_ITEMS.length - publishedCount;
     console.log(`[DRY RUN] Validated ${RESOURCE_CENTRE_ITEMS.length} unique Resource Centre items.`);
     console.log(`  Published: ${publishedCount} | Drafts: ${draftCount}`);
+    console.log(`  Artwork base: ${RESOURCE_ASSETS_BASE_PATH}`);
+    console.log(`  Default artwork: ${DEFAULT_RESOURCE_THUMBNAIL}`);
     for (const item of RESOURCE_CENTRE_ITEMS) {
       const effectiveDraft = publishRaw ? false : item.isDraft;
       console.log(
@@ -556,6 +598,7 @@ async function main() {
   for (const item of RESOURCE_CENTRE_ITEMS) {
     const isDraft = publishRaw ? false : item.isDraft;
     const existing = await Resource.findOne({ fileUrl: item.fileUrl });
+    const thumbnailUrl = item.thumbnailUrl || DEFAULT_RESOURCE_THUMBNAIL;
 
     if (existing) {
       existing.title = item.title;
@@ -564,6 +607,11 @@ async function main() {
       existing.requiredTier = item.requiredTier;
       existing.fileType = item.fileType;
       existing.metaLabel = item.metaLabel;
+      // Keep a custom external/admin-uploaded image if one was assigned later.
+      // Seed artwork only fills empty/default/static seed-artwork values.
+      if (!existing.thumbnailUrl || existing.thumbnailUrl.startsWith('/resources/') || existing.thumbnailUrl.startsWith('/assets/resources/')) {
+        existing.thumbnailUrl = thumbnailUrl;
+      }
       existing.tags = Array.from(new Set(item.tags.map((t) => t.toLowerCase())));
       existing.isActive = true;
       existing.isDraft = isDraft;
@@ -578,6 +626,7 @@ async function main() {
         requiredTier: item.requiredTier,
         fileType: item.fileType,
         metaLabel: item.metaLabel,
+        thumbnailUrl,
         fileUrl: item.fileUrl,
         fileSize: 0,
         tags: Array.from(new Set(item.tags.map((t) => t.toLowerCase()))),
