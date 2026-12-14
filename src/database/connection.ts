@@ -4,7 +4,7 @@ import logger from '@/core/logger/logger';
 
 export async function connectDB(): Promise<void> {
   try {
-    logger.info(`Connecting to MongoDB at ${config.MONGODB_URI}`);
+    logger.info('Connecting to MongoDB');
 
     await mongoose.connect(config.MONGODB_URI, {
       maxPoolSize: 10,
